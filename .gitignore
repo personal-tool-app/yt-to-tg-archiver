@@ -1,0 +1,33 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Runtime data & temp
+data/*
+!data/.gitkeep
+tmp/*
+!tmp/.gitkeep
+*.db
+*.db-wal
+*.db-shm
+*.session
+*.session-journal
+cookies.txt
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
