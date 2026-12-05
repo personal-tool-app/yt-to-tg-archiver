@@ -4,10 +4,10 @@
 - Cập nhật lần cuối: 2026-12-05T14:32:00.000Z
 - Phiên số: 1
 - Chế độ: single
-- Vị trí hiện tại: Phase 2 / bước P2.1
+- Vị trí hiện tại: Phase 2 / bước P2.3
 - Trạng thái: IN_PROGRESS
 - Gate đã đạt: [G0, G1]
-- Bước kế tiếp (ghi rõ để người/agent khác làm tiếp): P2.1 — Hoàn thiện `app/worker/cleanup.py`, `app/system.py` và `tests/unit/test_cleanup_system.py`
+- Bước kế tiếp (ghi rõ để người/agent khác làm tiếp): P2.3 — Hiện thực `fetch_info`, `validate_info`, `download` trong `app/worker/downloader.py` và `tests/unit/test_downloader.py`
 
 ## 1. Môi trường
 | Thành phần | Phiên bản/Trạng thái | Phương án thay thế |
@@ -33,7 +33,9 @@
 | P1.5 | OK | 6259c07 | `pytest tests/unit/test_urls.py` -> 35 passed; `ruff` clean | Đủ FR-03, NFR-15 allowlist, dedup giữ thứ tự |
 | P1.6–P1.7 | OK | 9ea1483 | `pytest tests/unit/test_repo.py` -> 7 passed; `ruff` clean | Toàn bộ SQL trong `repo.py`, backoff/claim/recover đúng spec |
 | P1.8 | OK | 5fbcfad | `pytest tests/unit/test_events.py` -> 4 passed; `ruff` clean | EventBus (SSE_LIMIT, drop oldest progress), ProgressReporter 5s |
-| P1.9 / G1 | OK | pending | `ruff` clean; `pytest -q` -> 102 passed; live `uvicorn` `/healthz` 200 OK; SQL chỉ ở `repo.py`/`db.py` | Gate G1 đạt toàn bộ DoD Phase 1 |
+| P1.9 / G1 | OK | f500006 | `ruff` clean; `pytest -q` -> 102 passed; live `uvicorn` `/healthz` 200 OK; SQL chỉ ở `repo.py`/`db.py` | Gate G1 đạt toàn bộ DoD Phase 1 |
+| P2.1 | OK | pending | `pytest -k "cleanup or system"` -> 2 passed; `ruff` clean | `cleanup.py` và `system.py` đầy đủ |
+| P2.2 | OK | pending | `pytest tests/unit/test_format_selection.py` -> 6 passed; `ruff` clean | `choose_format()` thuần với 6 kịch bản fixture |
 
 ## 3. Nhật ký quyết định
 | ID | Bước | Bối cảnh | Phương án | Chọn | Lý do | Tác động | Đảo ngược được |
