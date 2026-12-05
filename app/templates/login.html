@@ -1,24 +1,32 @@
-<!DOCTYPE html>
-<html lang="vi">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Đăng nhập - Kho lưu video</title>
-</head>
-<body>
-  <main>
-    <h1>Đăng nhập</h1>
-    <p>Quản lý kho lưu video của bạn.</p>
+{% extends "base.html" %}
+{% from "partials/macros.html" import btn_classes, icon %}
+{% block title %}Đăng nhập - Kho lưu video{% endblock %}
+{% block body %}
+<main id="main-content" class="min-h-screen flex items-center justify-center px-4 py-8">
+  <div class="w-full max-w-sm bg-surface border border-line rounded-card p-6 sm:p-8">
+    <h1 class="text-xl font-semibold text-ink">Đăng nhập</h1>
+    <p class="mt-1 text-base text-muted">Quản lý kho lưu video của bạn.</p>
+
     {% if error %}
-    <div role="alert">{{ error }}</div>
+    <div role="alert" class="mt-4 flex items-start gap-2.5 rounded-control bg-status-failed-bg text-status-failed-ink px-4 py-3 text-sm font-medium">
+      {{ icon("alert", "w-5 h-5 shrink-0 mt-0.5") }}
+      <span>{{ error }}</span>
+    </div>
     {% endif %}
-    <form method="post" action="/login">
-      <label for="username">Tên đăng nhập</label>
-      <input id="username" name="username" type="text" value="{{ username }}" required autocomplete="username">
-      <label for="password">Mật khẩu</label>
-      <input id="password" name="password" type="password" required autocomplete="current-password">
-      <button type="submit">Đăng nhập</button>
+
+    <form method="post" action="/login" class="mt-6 space-y-4">
+      <div>
+        <label for="username" class="block text-sm font-medium text-ink mb-1.5">Tên đăng nhập</label>
+        <input id="username" name="username" type="text" value="{{ username }}" required autocomplete="username"
+               class="w-full min-h-11 px-3.5 rounded-control bg-surface border border-edge text-base text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2">
+      </div>
+      <div>
+        <label for="password" class="block text-sm font-medium text-ink mb-1.5">Mật khẩu</label>
+        <input id="password" name="password" type="password" required autocomplete="current-password"
+               class="w-full min-h-11 px-3.5 rounded-control bg-surface border border-edge text-base text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2">
+      </div>
+      <button type="submit" class="w-full {{ btn_classes('primary') }}">Đăng nhập</button>
     </form>
-  </main>
-</body>
-</html>
+  </div>
+</main>
+{% endblock %}

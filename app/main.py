@@ -8,11 +8,13 @@ import logging
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.auth import AuthRedirectError
@@ -25,6 +27,7 @@ from app.routers.auth import router as auth_router
 from app.routers.events import router as events_router
 from app.routers.events import system_sampler_loop
 from app.routers.jobs import router as jobs_router
+from app.routers.pages import router as pages_router
 from app.routers.settings import router as settings_router
 from app.routers.system import router as system_router
 from app.routers.worker import router as worker_router
@@ -153,8 +156,12 @@ def create_app(
     app.add_exception_handler(RequestValidationError, validation_error_handler)  # type: ignore[arg-type]
     app.add_exception_handler(AuthRedirectError, _auth_redirect_handler)  # type: ignore[arg-type]
 
+    static_dir = Path(__file__).resolve().parent / "static"
+    app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+
     app.include_router(system_router)
     app.include_router(auth_router)
+    app.include_router(pages_router)
     app.include_router(jobs_router)
     app.include_router(worker_router)
     app.include_router(settings_router)

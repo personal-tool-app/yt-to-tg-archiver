@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Kho lưu video{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            page: '#F4F7F6',
+            surface: '#FFFFFF',
+            ink: '#1F2B2D',
+            muted: '#5A6B6E',
+            line: '#DAE3E1',
+            edge: '#789090',
+            brand: { DEFAULT: '#13766F', dark: '#0E5D57', soft: '#E0F1EE' },
+            danger: { DEFAULT: '#B3382A', dark: '#8F2C20' },
+            attention: { bg: '#FFF3DC', edge: '#F0D9A6', ink: '#6B4700' },
+            status: {
+              pending:     { bg: '#ECEFEF', ink: '#4D5A5C' },
+              downloading: { bg: '#E3EEF8', ink: '#1F5C93' },
+              uploading:   { bg: '#FBEFD2', ink: '#7A5200' },
+              done:        { bg: '#E0F2E4', ink: '#25693A' },
+              failed:      { bg: '#FBE4DF', ink: '#A23220' },
+            },
+          },
+          fontFamily: {
+            sans: ['"Be Vietnam Pro"', 'system-ui', '"Segoe UI"', 'Roboto', 'sans-serif'],
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Consolas', 'monospace'],
+          },
+          borderRadius: {
+            card: '16px',
+            control: '12px',
+            thumb: '10px',
+          },
+          boxShadow: {
+            float: '0 8px 24px rgba(31,43,45,0.14)',
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    [x-cloak] { display: none !important; }
+    body { font-variant-numeric: tabular-nums; }
+    .htmx-request { opacity: .65; transition: opacity 150ms; }
+    .progress-fill { transition: width 300ms ease-out; }
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+    }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.4/dist/htmx.min.js" defer></script>
+  {% block head_extra %}{% endblock %}
+</head>
+<body class="bg-page text-ink font-sans text-base leading-relaxed min-h-screen antialiased">
+  <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:bg-surface focus:text-ink focus:px-4 focus:py-2 focus:rounded-control focus:border focus:border-edge focus:ring-2 focus:ring-brand">
+    Bỏ qua tới nội dung
+  </a>
+  {% block body %}{% endblock %}
+</body>
+</html>

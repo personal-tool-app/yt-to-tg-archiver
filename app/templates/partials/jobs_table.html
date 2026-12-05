@@ -1,0 +1,124 @@
+{% from "partials/macros.html" import btn_classes, icon, status_chip %}
+{% if items %}
+  <div class="divide-y divide-line border-t border-line">
+    {% for item in items %}
+      <div class="py-4 flex flex-col sm:flex-row sm:items-center gap-4">
+        <div class="flex items-start gap-3.5 min-w-0 flex-1">
+          <div class="w-24 h-[54px] rounded-thumb overflow-hidden bg-brand-soft shrink-0 flex items-center justify-center text-brand-dark">
+            <img
+              src="https://i.ytimg.com/vi/{{ item.youtube_video_id }}/mqdefault.jpg"
+              alt=""
+              loading="lazy"
+              referrerpolicy="no-referrer"
+              class="w-full h-full object-cover"
+              onerror="this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden')"
+            >
+            <span class="hidden">
+              {% if item.status == "uploading" %}
+                {{ icon("send", "w-5 h-5") }}
+              {% else %}
+                {{ icon("arrow-down", "w-5 h-5") }}
+              {% endif %}
+            </span>
+          </div>
+
+          <div class="min-w-0 flex-1">
+            <button
+              type="button"
+              @click="openDetail({{ item.id }}, $el)"
+              class="text-left text-base font-medium text-ink hover:text-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded-control line-clamp-2"
+            >
+              {{ item.title or ("Video " ~ item.youtube_video_id) }}
+            </button>
+            <p class="mt-1 text-sm text-muted">
+              {% set meta_parts = [] %}
+              {% if item.channel_title %}{% set _ = meta_parts.append(item.channel_title) %}{% endif %}
+              {% if item.duration_sec %}{% set _ = meta_parts.append("dài " ~ (item.duration_sec | duration_vi)) %}{% endif %}
+              {% if item.upload_date %}{% set _ = meta_parts.append("đăng " ~ (item.upload_date | date_vi)) %}{% endif %}
+              {% if meta_parts %}
+                {{ meta_parts | join(", ") }}
+              {% else %}
+                Chưa lấy thông tin
+              {% endif %}
+            </p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap sm:flex-nowrap items-center justify-between sm:justify-end gap-3 shrink-0">
+          <div class="flex flex-col sm:items-end gap-1">
+            {{ status_chip(item.status, item.status | status_label) }}
+            {% if item.status == "pending" and item.next_attempt_at %}
+              <span class="text-sm text-muted">
+                Sẽ thử lại lúc <time data-iso="{{ item.next_attempt_at }}">{{ item.next_attempt_at }}</time>
+              </span>
+            {% elif item.status == "failed" %}
+              <span class="text-sm text-status-failed-ink">{{ (item.error_code | error_copy).title }}</span>
+            {% elif item.status in ("downloading", "uploading") %}
+              <span class="text-sm text-muted">{{ item.progress_percent | int }}%</span>
+            {% endif %}
+          </div>
+
+          <div class="flex items-center gap-2">
+            {% if item.status == "pending" %}
+              <button type="button" @click="confirmDeleteOne({{ item.id }}, $el)" class="{{ btn_classes('text') }}">
+                Xóa khỏi danh sách
+              </button>
+            {% elif item.status in ("downloading", "uploading") %}
+              <button type="button" @click="cancelVideo({{ item.id }})" class="{{ btn_classes('secondary') }}">
+                Dừng video này
+              </button>
+            {% elif item.status == "done" and item.telegram_link %}
+              <a href="{{ item.telegram_link }}" target="_blank" rel="noopener noreferrer" class="{{ btn_classes('secondary') }}">
+                {{ icon("external", "w-4 h-4") }}
+                <span>Mở trên Telegram</span>
+              </a>
+            {% elif item.status == "failed" %}
+              <button type="button" @click="retryOne({{ item.id }})" class="{{ btn_classes('secondary') }}">
+                Thử lại
+              </button>
+              <button type="button" @click="openDetail({{ item.id }}, $el)" class="{{ btn_classes('text') }}">
+                Chi tiết
+              </button>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+
+  {% set start_n = offset + 1 %}
+  {% set end_n = offset + (items | length) %}
+  <div class="pt-4 border-t border-line flex flex-wrap items-center justify-between gap-3 text-sm text-muted">
+    <span>Hiển thị {{ start_n | int_vi }} đến {{ end_n | int_vi }} trong {{ total | int_vi }} video</span>
+    <div class="flex items-center gap-2">
+      <button
+        type="button"
+        {% if offset <= 0 %}disabled{% endif %}
+        @click="goPage({{ [0, offset - limit] | max }})"
+        class="{{ btn_classes('secondary') }}"
+        title="{% if offset <= 0 %}Đang ở trang đầu tiên{% endif %}"
+      >
+        Trang trước
+      </button>
+      <button
+        type="button"
+        {% if offset + limit >= total %}disabled{% endif %}
+        @click="goPage({{ offset + limit }})"
+        class="{{ btn_classes('secondary') }}"
+        title="{% if offset + limit >= total %}Đang ở trang cuối cùng{% endif %}"
+      >
+        Trang sau
+      </button>
+    </div>
+  </div>
+{% else %}
+  <div class="py-10 text-left border-t border-line text-base text-muted">
+    {% if status_filter == "failed" and not q %}
+      Không có video nào gặp lỗi.
+    {% elif status_filter or q %}
+      Không có video nào khớp. Thử bỏ bộ lọc hoặc đổi từ khóa.
+    {% else %}
+      Danh sách đang trống. Dán link video, kênh hoặc danh sách phát vào ô phía trên để bắt đầu.
+    {% endif %}
+  </div>
+{% endif %}

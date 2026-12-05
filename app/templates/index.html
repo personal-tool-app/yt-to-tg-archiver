@@ -1,0 +1,380 @@
+{% extends "base.html" %}
+{% from "partials/macros.html" import btn_classes, icon %}
+{% block title %}Kho lưu video{% endblock %}
+
+{% block head_extra %}
+<script src="/static/app.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js" defer></script>
+{% endblock %}
+
+{% block body %}
+<script type="application/json" id="ui-copy">{{ ui_copy_bundle | tojson }}</script>
+<script type="application/json" id="initial-state">{{ initial_state | tojson }}</script>
+
+<div x-data="archiverApp()" @keydown.escape.window="handleEscape()" class="min-h-screen flex flex-col">
+  <header class="bg-surface border-b border-line">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3 min-w-0">
+        <span class="text-xl font-semibold text-ink truncate">Kho lưu video</span>
+      </div>
+
+      <div class="hidden sm:flex items-center gap-4">
+        <div class="flex items-center gap-2">
+          <span class="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-medium"
+                :class="worker.paused ? 'bg-attention-bg text-attention-ink' : 'bg-brand-soft text-brand-dark'">
+            <span x-show="worker.paused">{{ icon("pause", "w-4 h-4") }}</span>
+            <span x-show="!worker.paused">{{ icon("play", "w-4 h-4") }}</span>
+            <span x-text="workerStateLabel()"></span>
+          </span>
+          <button type="button" @click="togglePause()" class="{{ btn_classes('secondary') }}">
+            <span x-text="worker.paused ? 'Tiếp tục' : 'Tạm dừng'"></span>
+          </button>
+        </div>
+
+        <div class="w-40 space-y-1">
+          <div class="text-sm" :class="isLowDisk() ? 'text-attention-ink font-medium' : 'text-muted'" x-text="diskLabel()"></div>
+          <div class="h-1 w-full rounded-full bg-line overflow-hidden">
+            <div class="h-full rounded-full transition-all"
+                 :class="isLowDisk() ? 'bg-attention-ink' : 'bg-brand'"
+                 :style="'width:' + diskUsedPct() + '%'"></div>
+          </div>
+        </div>
+
+        <button type="button" @click="openDrawer($el)" class="{{ btn_classes('text') }}">
+          Phiên YouTube
+        </button>
+
+        <form method="post" action="/logout">
+          <button type="submit" class="{{ btn_classes('text') }}">Thoát</button>
+        </form>
+      </div>
+
+      <div class="sm:hidden flex items-center gap-2 relative">
+        <span class="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-medium"
+              :class="worker.paused ? 'bg-attention-bg text-attention-ink' : 'bg-brand-soft text-brand-dark'"
+              x-text="workerStateLabel()"></span>
+        <button type="button" @click="mobileMenu = !mobileMenu" class="{{ btn_classes('secondary') }}" :aria-expanded="mobileMenu">
+          Tùy chọn
+        </button>
+        <div x-show="mobileMenu" x-cloak @click.outside="mobileMenu = false"
+             class="absolute right-0 top-12 z-30 w-56 bg-surface border border-line rounded-card shadow-float p-2 space-y-1">
+          <button type="button" @click="togglePause(); mobileMenu = false" class="w-full text-left px-3 py-2.5 rounded-control text-base text-ink hover:bg-page">
+            <span x-text="worker.paused ? 'Tiếp tục' : 'Tạm dừng'"></span>
+          </button>
+          <button type="button" @click="openDrawer($el); mobileMenu = false" class="w-full text-left px-3 py-2.5 rounded-control text-base text-ink hover:bg-page">
+            Phiên YouTube
+          </button>
+          <form method="post" action="/logout">
+            <button type="submit" class="w-full text-left px-3 py-2.5 rounded-control text-base text-ink hover:bg-page">Thoát</button>
+          </form>
+        </div>
+      </div>
+    </div>
+    <div class="sm:hidden max-w-5xl mx-auto px-4 pb-2.5 text-sm"
+         :class="isLowDisk() ? 'text-attention-ink font-medium' : 'text-muted'"
+         x-text="diskLabel()"></div>
+  </header>
+
+  <div x-show="sseDisconnected" x-cloak class="bg-attention-bg border-b border-attention-edge text-attention-ink">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 py-2 text-sm font-medium" x-text="copy.strings.disconnected"></div>
+  </div>
+
+  <main id="main-content" class="max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6 flex-1">
+    <template x-if="activeBanner()">
+      <section role="alert" class="bg-attention-bg border border-attention-edge text-attention-ink rounded-control p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="flex items-start gap-3">
+          {{ icon("alert", "w-5 h-5 shrink-0 mt-0.5") }}
+          <div class="space-y-1">
+            <h2 class="text-base font-semibold text-attention-ink" x-text="activeBanner().title"></h2>
+            <p class="text-sm text-attention-ink" x-text="activeBanner().body"></p>
+          </div>
+        </div>
+        <button type="button" @click="runBannerAction(activeBanner().kind)" class="{{ btn_classes('secondary') }} shrink-0">
+          <span x-text="activeBanner().action"></span>
+        </button>
+      </section>
+    </template>
+
+    <section id="active-job">
+      <template x-if="activeJob">
+        <div class="bg-brand-soft border border-line rounded-card p-4 sm:p-6">
+          <div class="flex flex-col sm:flex-row gap-5">
+            <div class="w-full sm:w-48 aspect-video rounded-thumb overflow-hidden bg-surface shrink-0 flex items-center justify-center text-brand-dark">
+              <img :src="'https://i.ytimg.com/vi/' + activeJob.youtube_video_id + '/mqdefault.jpg'"
+                   alt=""
+                   referrerpolicy="no-referrer"
+                   class="w-full h-full object-cover"
+                   x-show="!activeThumbFailed"
+                   @error="activeThumbFailed = true">
+              <span x-show="activeThumbFailed" x-cloak>{{ icon("arrow-down", "w-6 h-6") }}</span>
+            </div>
+
+            <div class="flex-1 min-w-0 space-y-4">
+              <div>
+                <h2 class="text-lg font-semibold text-ink line-clamp-2" x-text="activeJob.title || ('Video ' + activeJob.youtube_video_id)"></h2>
+                <p class="mt-1 text-sm text-muted" x-text="activeSubtitle()"></p>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-4 text-sm">
+                <span class="inline-flex items-center gap-1.5"
+                      :class="activeJob.status === 'uploading' ? 'text-brand-dark font-medium' : 'text-ink font-semibold'">
+                  <template x-if="activeJob.status === 'uploading'">{{ icon("check", "w-4 h-4") }}</template>
+                  <template x-if="activeJob.status !== 'uploading'">{{ icon("arrow-down", "w-4 h-4") }}</template>
+                  <span x-text="copy.strings.step_download"></span>
+                </span>
+                <span class="inline-flex items-center gap-1.5"
+                      :class="activeJob.status === 'uploading' ? 'text-ink font-semibold' : 'text-muted'">
+                  {{ icon("send", "w-4 h-4") }}
+                  <span x-text="copy.strings.step_upload"></span>
+                </span>
+              </div>
+
+              <div class="flex items-center gap-4">
+                <div class="flex-1 h-2.5 rounded-full bg-line overflow-hidden"
+                     role="progressbar"
+                     aria-valuemin="0"
+                     aria-valuemax="100"
+                     :aria-valuenow="Math.round(progress.percent)"
+                     aria-label="Tiến độ video đang xử lý">
+                  <div class="h-full bg-brand rounded-full progress-fill" :style="'width:' + progress.percent + '%'"></div>
+                </div>
+                <span class="text-[28px] leading-8 font-bold text-ink shrink-0" x-text="Math.round(progress.percent) + '%'"></span>
+              </div>
+
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <p class="text-sm text-ink" x-text="activeProgressText()"></p>
+                <span class="sr-only" aria-live="polite" x-text="liveProgressAnnouncement"></span>
+                <button type="button" @click="cancelVideo(activeJob.id)" class="{{ btn_classes('secondary') }} w-full sm:w-auto">
+                  <span x-text="copy.strings.stop_video"></span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <template x-if="!activeJob">
+        <div class="bg-surface border border-line rounded-card p-4 sm:p-6">
+          <h2 class="text-lg font-semibold text-ink" x-text="copy.strings.active_empty_title"></h2>
+          <p class="mt-1 text-base text-muted" x-text="idleSubtitle()"></p>
+        </div>
+      </template>
+    </section>
+
+    <section class="bg-surface border border-line rounded-card p-4 sm:p-6 space-y-4">
+      <h2 class="text-lg font-semibold text-ink">Thêm video</h2>
+      <form @submit.prevent="submitEnqueue()" class="space-y-4">
+        <div>
+          <label for="enqueue-input" class="sr-only">Danh sách link video, kênh hoặc danh sách phát</label>
+          <textarea
+            id="enqueue-input"
+            x-model="enqueueInput"
+            rows="4"
+            placeholder="Dán link video, kênh hoặc danh sách phát, mỗi dòng một link"
+            class="w-full p-3.5 rounded-control bg-surface border border-edge text-base text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+          ></textarea>
+          <p class="mt-1.5 text-sm text-muted">
+            Ví dụ: youtube.com/watch?v=… hoặc youtube.com/@tenkenh. Video đã có trong danh sách sẽ tự được bỏ qua.
+          </p>
+        </div>
+
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div class="flex flex-wrap items-center gap-4 text-sm text-ink">
+            <span class="text-muted">Với kênh, lấy cả:</span>
+            <label class="inline-flex items-center gap-2 min-h-11 cursor-pointer">
+              <input type="checkbox" value="videos" x-model="channelTabs" class="w-4 h-4 accent-brand rounded">
+              <span>Video</span>
+            </label>
+            <label class="inline-flex items-center gap-2 min-h-11 cursor-pointer">
+              <input type="checkbox" value="shorts" x-model="channelTabs" class="w-4 h-4 accent-brand rounded">
+              <span>Shorts</span>
+            </label>
+            <label class="inline-flex items-center gap-2 min-h-11 cursor-pointer">
+              <input type="checkbox" value="streams" x-model="channelTabs" class="w-4 h-4 accent-brand rounded">
+              <span>Phát trực tiếp đã kết thúc</span>
+            </label>
+          </div>
+
+          <button type="submit" :disabled="enqueuing" class="{{ btn_classes('primary') }} shrink-0">
+            <span x-text="enqueuing ? 'Đang thêm…' : 'Thêm vào danh sách'"></span>
+          </button>
+        </div>
+      </form>
+
+      <p x-show="sourceStatusText" x-cloak class="text-sm text-brand-dark font-medium" x-text="sourceStatusText"></p>
+    </section>
+
+    <section class="bg-surface border border-line rounded-card p-4 sm:p-6 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <h2 class="text-lg font-semibold text-ink">Danh sách video</h2>
+        <div class="relative w-full sm:w-72">
+          <span class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted">
+            {{ icon("search", "w-4 h-4") }}
+          </span>
+          <label for="search-input" class="sr-only">Tìm theo tiêu đề hoặc mã video</label>
+          <input
+            id="search-input"
+            type="search"
+            name="q"
+            x-model="searchQuery"
+            @input="offset = 0"
+            placeholder="Tìm theo tiêu đề hoặc mã video"
+            hx-get="/ui/jobs"
+            hx-target="#jobs-table"
+            hx-trigger="input changed delay:400ms, search"
+            hx-include="#jobs-query-state"
+            class="w-full min-h-11 pl-10 pr-3.5 rounded-control bg-surface border border-edge text-base text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+          >
+        </div>
+      </div>
+
+      <form id="jobs-query-state" class="hidden">
+        <input type="hidden" name="status" :value="filterStatus">
+        <input type="hidden" name="offset" :value="offset">
+        <input type="hidden" name="q" :value="searchQuery">
+      </form>
+
+      <div id="stats"
+           hx-get="/ui/stats"
+           hx-trigger="refresh from:body"
+           hx-include="#jobs-query-state"
+           @htmx:after-swap="formatTimes()">
+        {% include "partials/stats.html" %}
+      </div>
+
+      <div id="jobs-table"
+           hx-get="/ui/jobs"
+           hx-trigger="refresh from:body"
+           hx-include="#jobs-query-state"
+           @htmx:after-swap="formatTimes(); restoreScroll()">
+        {% include "partials/jobs_table.html" %}
+      </div>
+    </section>
+  </main>
+
+  <div id="toasts" aria-live="polite" class="fixed bottom-4 left-4 right-4 sm:right-auto sm:max-w-md z-50 flex flex-col gap-2 pointer-events-none">
+    <template x-for="t in toasts" :key="t.id">
+      <div :role="t.isError ? 'alert' : 'status'"
+           class="pointer-events-auto bg-surface border rounded-control shadow-float px-4 py-3 flex items-start justify-between gap-3 text-sm"
+           :class="t.isError ? 'border-danger text-status-failed-ink' : 'border-line text-ink'">
+        <span x-text="t.text"></span>
+        <button type="button" @click="dismissToast(t.id)" aria-label="Đóng" class="text-muted hover:text-ink shrink-0">
+          {{ icon("x", "w-4 h-4") }}
+        </button>
+      </div>
+    </template>
+  </div>
+
+  <div id="modal" x-show="detailOpen || confirmModal.open" x-cloak class="fixed inset-0 z-40">
+    <div x-show="detailOpen"
+         class="fixed inset-0 bg-ink/40 flex items-center justify-center p-4"
+         @click.self="closeDetail()">
+      <div x-ref="detailDialog"
+           role="dialog"
+           aria-modal="true"
+           aria-labelledby="modal-title"
+           tabindex="-1"
+           @keydown.tab.prevent="trapFocus($event, $refs.detailDialog)"
+           class="bg-surface border border-line rounded-card shadow-float w-full max-w-2xl max-h-[90vh] overflow-y-auto focus:outline-none">
+        <div id="detail-modal-body" class="text-base text-muted" @htmx:after-swap="formatTimes()">
+          <div class="p-6">Đang tải…</div>
+        </div>
+      </div>
+    </div>
+
+    <div x-show="confirmModal.open"
+         class="fixed inset-0 bg-ink/40 flex items-center justify-center p-4"
+         @click.self="closeConfirm()">
+      <div x-ref="confirmDialog"
+           role="dialog"
+           aria-modal="true"
+           aria-labelledby="confirm-title"
+           tabindex="-1"
+           @keydown.tab.prevent="trapFocus($event, $refs.confirmDialog)"
+           class="bg-surface border border-line rounded-card shadow-float w-full max-w-md p-6 space-y-4 focus:outline-none">
+        <h2 id="confirm-title" class="text-lg font-semibold text-ink" x-text="confirmModal.title"></h2>
+        <p class="text-base text-muted" x-text="confirmModal.body"></p>
+        <div class="pt-2 flex flex-wrap items-center justify-end gap-2">
+          <button type="button" x-ref="confirmCancelBtn" @click="closeConfirm()" class="{{ btn_classes('secondary') }}" x-text="copy.strings.confirm_keep_btn"></button>
+          <button type="button" @click="runConfirm()" class="{{ btn_classes('danger') }}" x-text="confirmModal.confirmLabel"></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="drawer" x-show="drawerOpen" x-cloak class="fixed inset-0 z-40 flex justify-end bg-ink/40" @click.self="closeDrawer()">
+    <aside x-ref="drawerPanel"
+           role="dialog"
+           aria-modal="true"
+           aria-labelledby="drawer-title"
+           tabindex="-1"
+           @keydown.tab.prevent="trapFocus($event, $refs.drawerPanel)"
+           class="w-full sm:w-[420px] bg-surface h-full shadow-float border-l border-line p-6 overflow-y-auto space-y-5 focus:outline-none">
+      <div class="flex items-center justify-between gap-4">
+        <h2 id="drawer-title" class="text-lg font-semibold text-ink">Phiên đăng nhập YouTube</h2>
+        <button type="button" @click="closeDrawer()" aria-label="Đóng"
+                class="inline-flex items-center justify-center w-11 h-11 rounded-control text-ink hover:bg-page focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
+          {{ icon("x") }}
+        </button>
+      </div>
+
+      <p class="text-base text-muted">
+        Giúp tải video mà YouTube yêu cầu đăng nhập và giảm bị chặn. Nên dùng tài khoản Google phụ, không dùng tài khoản chính.
+      </p>
+
+      <div class="rounded-control border border-line p-4 space-y-2 text-sm">
+        <template x-if="cookies.exists">
+          <div class="space-y-1">
+            <div class="flex items-center gap-2 font-medium" :class="cookies.expired ? 'text-status-failed-ink' : 'text-status-done-ink'">
+              <template x-if="cookies.expired">{{ icon("alert", "w-4 h-4") }}</template>
+              <template x-if="!cookies.expired">{{ icon("check", "w-4 h-4") }}</template>
+              <span x-text="cookiesStatusText()"></span>
+            </div>
+            <p class="text-muted" x-show="cookies.updated_at">
+              Cập nhật lúc <span x-text="formatDateTime(cookies.updated_at)"></span>.
+            </p>
+            <p class="text-muted" x-show="cookies.earliest_expiry">
+              Hết hạn sớm nhất: <span x-text="formatDateOnly(cookies.earliest_expiry)"></span>.
+            </p>
+          </div>
+        </template>
+        <template x-if="!cookies.exists">
+          <p class="text-muted" x-text="copy.strings.cookies_missing"></p>
+        </template>
+      </div>
+
+      <div class="space-y-3">
+        <input type="file" accept=".txt" x-ref="cookieFile" @change="onCookieFileChange($event)" class="sr-only" id="cookie-file-input">
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" @click="$refs.cookieFile.click()" class="{{ btn_classes('secondary') }}">
+            Chọn tệp cookies.txt
+          </button>
+          <span class="text-sm text-muted truncate max-w-[200px]" x-text="selectedCookieName || 'Chưa chọn tệp'"></span>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <button type="button" :disabled="!selectedCookieFile || uploadingCookies" @click="uploadCookies()" class="{{ btn_classes('primary') }}">
+            <span x-text="uploadingCookies ? 'Đang tải lên…' : 'Cập nhật'"></span>
+          </button>
+          <button type="button" x-show="cookies.exists" @click="confirmDeleteCookies()" class="{{ btn_classes('text') }}">
+            Xóa phiên đăng nhập
+          </button>
+        </div>
+      </div>
+
+      <details class="border border-line rounded-control">
+        <summary class="cursor-pointer select-none px-4 py-3 text-base font-medium text-ink flex items-center justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded-control">
+          <span>Cách lấy tệp cookies.txt</span>
+          {{ icon("chevron", "w-4 h-4 text-muted") }}
+        </summary>
+        <ol class="px-4 pb-4 pt-2 border-t border-line text-sm text-muted space-y-2 list-decimal list-inside">
+          <li>Mở cửa sổ ẩn danh mới và đăng nhập YouTube bằng tài khoản Google phụ.</li>
+          <li>Trong cùng tab đó, mở trang youtube.com/robots.txt.</li>
+          <li>Dùng tiện ích xuất cookies dạng Netscape cho youtube.com.</li>
+          <li>Đóng ngay cửa sổ ẩn danh sau khi xuất xong để giữ phiên ổn định.</li>
+          <li>Chọn tệp cookies.txt ở trên rồi bấm Cập nhật.</li>
+        </ol>
+      </details>
+    </aside>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,52 @@
+{% from "partials/macros.html" import btn_classes %}
+<div class="space-y-3">
+  <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Lọc theo trạng thái">
+    {% set chips = [
+      ("", "Tất cả", stats.total),
+      ("pending", "Đang chờ", stats.pending),
+      ("done", "Đã xong", stats.done),
+      ("failed", "Gặp lỗi", stats.failed)
+    ] %}
+    {% for key, label, count in chips %}
+      <button
+        type="button"
+        @click="setFilter('{{ key }}')"
+        :aria-pressed="filterStatus === '{{ key }}'"
+        class="inline-flex items-center gap-1.5 min-h-11 px-4 rounded-full text-sm font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+        :class="filterStatus === '{{ key }}' ? 'bg-brand-soft text-brand-dark border-brand' : 'bg-surface text-ink border-line hover:border-edge'"
+      >
+        <span>{{ label }}</span>
+        <span>{{ count | int_vi }}</span>
+      </button>
+    {% endfor %}
+  </div>
+
+  <div class="flex flex-wrap items-center justify-between gap-3 text-sm text-muted">
+    {% if stats.failed > 0 %}
+      <p class="text-ink font-medium">Còn {{ stats.failed | int_vi }} video gặp lỗi.</p>
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" @click="retryAllFailed()" class="{{ btn_classes('secondary') }}">
+          Thử lại tất cả video lỗi
+        </button>
+        {% if stats.done > 0 %}
+          <button type="button" @click="confirmDeleteDone({{ stats.done }})" class="{{ btn_classes('text') }}">
+            Xóa video đã xong
+          </button>
+        {% endif %}
+      </div>
+    {% else %}
+      <p>
+        {% if stats.done > 0 %}
+          Đã lưu {{ stats.done | int_vi }} video, tổng dung lượng {{ stats.done_bytes | filesize }}, dài khoảng {{ stats.done_duration_sec | duration_vi }}.
+        {% else %}
+          Chưa có video nào được lưu.
+        {% endif %}
+      </p>
+      {% if stats.done > 0 %}
+        <button type="button" @click="confirmDeleteDone({{ stats.done }})" class="{{ btn_classes('text') }}">
+          Xóa video đã xong
+        </button>
+      {% endif %}
+    {% endif %}
+  </div>
+</div>

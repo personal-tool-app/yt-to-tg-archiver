@@ -4,10 +4,10 @@
 - Cập nhật lần cuối: 2026-12-05T14:32:00.000Z
 - Phiên số: 1
 - Chế độ: single
-- Vị trí hiện tại: Phase 5 / bước P5.1
+- Vị trí hiện tại: Phase 6 / bước P6.1
 - Trạng thái: IN_PROGRESS
-- Gate đã đạt: [G0, G1, G2, G3, G4]
-- Bước kế tiếp (ghi rõ để người/agent khác làm tiếp): P5.1–P5.2 — Lượt 1 token UI (`DECISIONS.md`) và hiện thực `app/ui_copy.py` + `tests/unit/test_ui_copy.py`
+- Gate đã đạt: [G0, G1, G2, G3, G4, G5]
+- Bước kế tiếp (ghi rõ để người/agent khác làm tiếp): P6.1 — Siết bảo mật (`LoginRateLimiter`, CSRF Origin, security headers) và `tests/integration/test_security.py`
 
 ## 1. Môi trường
 | Thành phần | Phiên bản/Trạng thái | Phương án thay thế |
@@ -44,7 +44,9 @@
 | P3.1–P3.4 | OK | 1626adf | `pytest tests/unit/test_uploader.py` -> 4 passed; `ruff` clean | `TelegramUploader` (path str, streaming, FloodWait, retry 5/15/45s, links) |
 | P3.5–P3.6 / G3 | OK | e5fa963 | `ruff` clean; `pytest -q` -> 134 passed; `cli check-env` & `verify-telegram` OK | Gate G3 đạt; `TELEGRAM_AUTH` auto-pause, CLI sạch |
 | P4.1 | OK | 26f922e | `pytest tests/unit/test_auth.py` -> 2 passed; `ruff` clean | scrypt `16384:8:1`, `require_auth`, `/login`, `/logout`, CLI `hash-password` |
-| P4.2–P4.7 / G4 | OK | pending | `ruff` clean; `pytest -q` -> 141 passed (test_api 3 passed, test_sse 2 passed) | Đủ toàn bộ REST API §4–§5 và SSE `/api/events` + `SystemSampler` |
+| P4.2–P4.7 / G4 | OK | 656e677 | `ruff` clean; `pytest -q` -> 141 passed (test_api 3 passed, test_sse 2 passed) | Đủ toàn bộ REST API §4–§5 và SSE `/api/events` + `SystemSampler` |
+| P5.1–P5.2 | OK | 87be3a5 | `pytest tests/unit/test_ui_copy.py` -> 2 passed; `ruff` clean | Lượt 1 (`D-002`) + `ui_copy.py` đủ 18 mã lỗi, 5/5/7 nhãn |
+| P5.3–P5.8 / G5 | OK | pending | `ruff` clean; `pytest -q` -> 146 passed (`test_ui_rules` 2 passed, `test_pages` 1 passed); `app.js` 279 dòng | Gate G5 đạt; P5.8 kiểm bằng mắt: chưa kiểm tra bằng mắt (`HUMAN_TODO` #6) |
 
 ## 3. Nhật ký quyết định
 | ID | Bước | Bối cảnh | Phương án | Chọn | Lý do | Tác động | Đảo ngược được |
@@ -56,6 +58,11 @@
 | R-001 | Thiếu `ffmpeg`/`deno`/Docker daemon trên máy Windows dev | Đang theo dõi | Mock + fixture cho CI/test; đánh dấu `UNVERIFIED` và ghi `HUMAN_TODO.md` |
 
 ## 5. Báo cáo phase
+### Phase 5 (Gate G5)
+- File chính: `app/ui_copy.py`, `app/routers/pages.py`, `app/templates/base.html`, `app/templates/login.html`, `app/templates/index.html`, `app/templates/partials/{macros,stats,jobs_table,job_detail}.html`, `app/static/app.js`, `app/main.py`, `tests/unit/test_ui_copy.py`, `tests/unit/test_ui_rules.py`, `tests/integration/test_pages.py`.
+- DoD: [x] `ruff` sạch + `pytest -q` 146 passed; [x] `test_ui_copy` & `test_ui_rules` xanh (không màu Tailwind mặc định, không emoji/gradient/kính mờ/IN HOA/`animate-*`/`|safe`/thuật ngữ thô/`<14px`, tương phản WCAG đạt ≥4,5:1 và ≥3,0:1); [x] `app.js` 279 dòng ≤ 300; [x] `test_pages` kiểm auth 303, 7 DOM ID, escape XSS, khối lỗi thân thiện; [ ] P5.8 kiểm bằng mắt ở 1280px/390px: **chưa kiểm tra bằng mắt** (ghi vào `HUMAN_TODO.md` #6).
+- Vấn đề cần người quyết: Không có.
+
 ### Phase 4 (Gate G4)
 - File chính: `app/auth.py`, `app/routers/auth.py`, `app/routers/jobs.py`, `app/routers/worker.py`, `app/routers/system.py`, `app/routers/settings.py`, `app/routers/events.py`, `app/main.py`, `tests/integration/test_api.py`, `tests/integration/test_sse.py`.
 - DoD: [x] `ruff` sạch + `pytest -q` 141 passed; [x] toàn bộ endpoint `DATABASE_AND_API.md` §4 (trừ `/ui/*` Phase 5) hoạt động đúng status/payload; [x] AC-01..AC-11, AC-16, AC-17 có test tự động xanh; [x] `DELETE` active → 409 `JOB_ACTIVE`, `cancel` non-active → 409 `INVALID_TRANSITION`; [x] SSE tối đa 5 client, client thứ 6 nhận 503 `SSE_LIMIT`, `hello` + `: ping` + `progress`; [x] `GET/PUT /api/settings/cookies` không lộ nội dung cookies.
