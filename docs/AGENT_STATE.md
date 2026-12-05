@@ -1,0 +1,49 @@
+# AGENT_STATE
+
+## 0. Tổng quan
+- Cập nhật lần cuối: 2026-12-05T14:32:00.000Z
+- Phiên số: 1
+- Chế độ: single
+- Vị trí hiện tại: Stage 1 / bước S1.3
+- Trạng thái: IN_PROGRESS
+- Gate đã đạt: [G0]
+- Bước kế tiếp (ghi rõ để người/agent khác làm tiếp): P1.1 — Tạo khung thư mục dự án, requirements, pyproject.toml, Makefile, .env.example, .dockerignore, .venv
+
+## 1. Môi trường
+| Thành phần | Phiên bản/Trạng thái | Phương án thay thế |
+|------------|----------------------|--------------------|
+| OS / Shell | Windows / PowerShell 5.1 | Cẩn thận cú pháp PowerShell (không dùng `&&`), chuẩn bị script LF cho Docker/Linux |
+| python | Python 3.13.6 (`py -3.12` không có) | Tạo `.venv` bằng Python 3.13 (TECH_STACK §1 hỗ trợ 3.11–3.13); Dockerfile dùng `python:3.12-slim-bookworm` |
+| ffmpeg/ffprobe | Không có trên host | Test unit/integration dùng mock & fixture JSON; ghi `UNVERIFIED` ở `HUMAN_TODO.md` |
+| deno | Không có trên host | Kiểm tra trong container/VPS sau; ghi `HUMAN_TODO.md` |
+| docker | CLI 29.6.2 + Compose v5.3.1 (daemon chưa chạy) | Dùng `docker compose config`; các bước build/up/inspect/measure ghi `UNVERIFIED` ở `HUMAN_TODO.md` |
+| git / bash | git 2.48.1, Git Bash `D:\Git\bin\bash.exe` | Dùng `D:\Git\bin\bash.exe` chạy `bash -n` và `scripts/audit.sh` |
+| make | Không có trên host | Tạo `Makefile` chuẩn; chạy trực tiếp lệnh `.venv` tương ứng |
+| mạng PyPI | HTTP 200 | Cài `requirements-dev.txt` bình thường |
+
+## 2. Tiến độ theo bước
+| Bước | Trạng thái | Commit | Lệnh verify + kết quả | Ghi chú |
+|------|-----------|--------|-----------------------|---------|
+| S0.1–S0.4 | OK | — | Kiểm tra docs + môi trường | Đọc đủ 10 tài liệu + kiểm môi trường |
+| S1.1–S1.2 | OK | — | Gate G0 duyệt | Kế hoạch 7 phase + Stage F |
+
+## 3. Nhật ký quyết định
+| ID | Bước | Bối cảnh | Phương án | Chọn | Lý do | Tác động | Đảo ngược được |
+|----|------|----------|-----------|------|-------|----------|----------------|
+
+## 4. Giả định (A-xxx), Rủi ro (R-xxx), Vấn đề chặn (B-xxx)
+| ID | Mô tả | Trạng thái | Hướng xử lý |
+|----|-------|-----------|-------------|
+| R-001 | Thiếu `ffmpeg`/`deno`/Docker daemon trên máy Windows dev | Đang theo dõi | Mock + fixture cho CI/test; đánh dấu `UNVERIFIED` và ghi `HUMAN_TODO.md` |
+
+## 5. Báo cáo phase
+### Stage 0–1
+- Hợp đồng: job status (`pending`, `downloading`, `uploading`, `done`, `failed`), worker state (`idle`, `busy`, `cooldown`, `pausing`, `paused`), pause reason (`USER`, `LOW_DISK`, `YOUTUBE_BLOCKED`, `COOKIES_EXPIRED`, `TELEGRAM_AUTH`), bảng (`jobs`, `sources`, `job_logs`, `app_state`), token UI từ `UI_DESIGN_RULES.md`.
+- 8 điểm lệch spec đã ghi vào `docs/SPEC_ISSUES.md`.
+
+## 6. UNVERIFIED (đối chiếu với HUMAN_TODO.md)
+| Mục | Lý do chưa kiểm | Cách người kiểm |
+|-----|-----------------|-----------------|
+| `ffmpeg`/`ffprobe`/`deno` thật | Không có trên máy Windows dev | Kiểm tra trong Docker container hoặc VPS Linux |
+| `docker compose build/up/inspect/measure.sh` | Docker daemon không chạy trên máy dev | Chạy trên VPS Linux hoặc bật Docker Desktop |
+| Telegram thật & YouTube thật | Không có token/cookies thật và bị cấm trong CI | Chạy `verify-telegram` + test 1 → 3 → 20 video |
