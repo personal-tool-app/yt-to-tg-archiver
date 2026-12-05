@@ -4,10 +4,10 @@
 - Cập nhật lần cuối: 2026-12-05T14:32:00.000Z
 - Phiên số: 1
 - Chế độ: single
-- Vị trí hiện tại: Phase 4 / bước P4.2
+- Vị trí hiện tại: Phase 5 / bước P5.1
 - Trạng thái: IN_PROGRESS
-- Gate đã đạt: [G0, G1, G2, G3]
-- Bước kế tiếp (ghi rõ để người/agent khác làm tiếp): P4.2–P4.5 — Hiện thực `routers/jobs.py`, `worker.py`, `system.py`, `settings.py`
+- Gate đã đạt: [G0, G1, G2, G3, G4]
+- Bước kế tiếp (ghi rõ để người/agent khác làm tiếp): P5.1–P5.2 — Lượt 1 token UI (`DECISIONS.md`) và hiện thực `app/ui_copy.py` + `tests/unit/test_ui_copy.py`
 
 ## 1. Môi trường
 | Thành phần | Phiên bản/Trạng thái | Phương án thay thế |
@@ -43,7 +43,8 @@
 | P2.8–P2.9 / G2 | OK | 79e2475 | `ruff` clean; `pytest -q` -> 128 passed; grep `libx264\|shell=True` rỗng | Gate G2 đạt; sửa `db.transaction()` khóa per-connection chống race |
 | P3.1–P3.4 | OK | 1626adf | `pytest tests/unit/test_uploader.py` -> 4 passed; `ruff` clean | `TelegramUploader` (path str, streaming, FloodWait, retry 5/15/45s, links) |
 | P3.5–P3.6 / G3 | OK | e5fa963 | `ruff` clean; `pytest -q` -> 134 passed; `cli check-env` & `verify-telegram` OK | Gate G3 đạt; `TELEGRAM_AUTH` auto-pause, CLI sạch |
-| P4.1 | OK | pending | `pytest tests/unit/test_auth.py` -> 2 passed; `ruff` clean | scrypt `16384:8:1`, `require_auth`, `/login`, `/logout`, CLI `hash-password` |
+| P4.1 | OK | 26f922e | `pytest tests/unit/test_auth.py` -> 2 passed; `ruff` clean | scrypt `16384:8:1`, `require_auth`, `/login`, `/logout`, CLI `hash-password` |
+| P4.2–P4.7 / G4 | OK | pending | `ruff` clean; `pytest -q` -> 141 passed (test_api 3 passed, test_sse 2 passed) | Đủ toàn bộ REST API §4–§5 và SSE `/api/events` + `SystemSampler` |
 
 ## 3. Nhật ký quyết định
 | ID | Bước | Bối cảnh | Phương án | Chọn | Lý do | Tác động | Đảo ngược được |
@@ -55,6 +56,11 @@
 | R-001 | Thiếu `ffmpeg`/`deno`/Docker daemon trên máy Windows dev | Đang theo dõi | Mock + fixture cho CI/test; đánh dấu `UNVERIFIED` và ghi `HUMAN_TODO.md` |
 
 ## 5. Báo cáo phase
+### Phase 4 (Gate G4)
+- File chính: `app/auth.py`, `app/routers/auth.py`, `app/routers/jobs.py`, `app/routers/worker.py`, `app/routers/system.py`, `app/routers/settings.py`, `app/routers/events.py`, `app/main.py`, `tests/integration/test_api.py`, `tests/integration/test_sse.py`.
+- DoD: [x] `ruff` sạch + `pytest -q` 141 passed; [x] toàn bộ endpoint `DATABASE_AND_API.md` §4 (trừ `/ui/*` Phase 5) hoạt động đúng status/payload; [x] AC-01..AC-11, AC-16, AC-17 có test tự động xanh; [x] `DELETE` active → 409 `JOB_ACTIVE`, `cancel` non-active → 409 `INVALID_TRANSITION`; [x] SSE tối đa 5 client, client thứ 6 nhận 503 `SSE_LIMIT`, `hello` + `: ping` + `progress`; [x] `GET/PUT /api/settings/cookies` không lộ nội dung cookies.
+- Vấn đề cần người quyết: Không có.
+
 ### Phase 3 (Gate G3)
 - File chính: `app/worker/uploader.py`, `app/main.py`, `app/cli.py`, `tests/unit/test_uploader.py`, `tests/integration/test_telegram_auth.py`.
 - DoD: [x] `ruff` sạch + `pytest -q` 134 passed; [x] `UPLOAD_BACKEND=dummy` mọi test Phase 2 xanh; [x] `FakeClient` nhận `file` là đường dẫn `str`, `supports_streaming=True`, `DocumentAttributeVideo`, `thumb` đường dẫn, `part_size_kb=512`; [x] FloodWait phát `job_update` (`phase_detail='flood_wait'`, `wait_until`) và sleep không vượt `TG_MAX_FLOOD_RETRIES`; [x] `TELEGRAM_AUTH` auto-pause worker, job về `pending`; [x] `cli check-env` & `verify-telegram` chạy sạch; [ ] `verify-telegram` + upload thật với token thật (`UNVERIFIED` -> `HUMAN_TODO.md`).

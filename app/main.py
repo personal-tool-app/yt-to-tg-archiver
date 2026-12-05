@@ -1,20 +1,33 @@
-"""FastAPI application factory and lifespan management."""
+"""FastAPI application factory, middleware, lifespan, and router wiring."""
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.responses import RedirectResponse
+from starlette.middleware.sessions import SessionMiddleware
 
+from app.auth import AuthRedirectError
 from app.config import Settings, get_settings
 from app.db import checkpoint_wal, connect, init_db, quick_check
 from app.errors import AppError, app_error_handler, validation_error_handler
 from app.events import EventBus
 from app.repo import Repo
+from app.routers.auth import router as auth_router
+from app.routers.events import router as events_router
+from app.routers.events import system_sampler_loop
+from app.routers.jobs import router as jobs_router
+from app.routers.settings import router as settings_router
+from app.routers.system import router as system_router
+from app.routers.worker import router as worker_router
 from app.worker.cleanup import wipe_tmp
 from app.worker.manager import WorkerManager
 from app.worker.pipeline import Pipeline
@@ -28,6 +41,10 @@ def _configure_logging(level: str) -> None:
         level=getattr(logging, level.upper(), logging.INFO),
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+
+
+async def _auth_redirect_handler(_request: Request, _exc: AuthRedirectError) -> RedirectResponse:
+    return RedirectResponse("/login", status_code=303)
 
 
 def create_app(
@@ -78,6 +95,7 @@ def create_app(
 
         pipeline = Pipeline(cfg, repo, bus, uploader)
         manager = WorkerManager(cfg, repo, bus, pipeline)
+        bg_tasks: set[asyncio.Task[Any]] = set()
 
         app.state.settings = cfg
         app.state.db = conn
@@ -86,8 +104,10 @@ def create_app(
         app.state.uploader = uploader
         app.state.pipeline = pipeline
         app.state.manager = manager
+        app.state.bg_tasks = bg_tasks
         app.state.started_monotonic = time.monotonic()
 
+        sampler_task = asyncio.create_task(system_sampler_loop(app, 5.0), name="system-sampler")
         if start_worker:
             await manager.start()
 
@@ -103,6 +123,13 @@ def create_app(
         finally:
             if start_worker:
                 await manager.stop()
+            for t in list(bg_tasks):
+                t.cancel()
+            if bg_tasks:
+                await asyncio.gather(*bg_tasks, return_exceptions=True)
+            sampler_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await sampler_task
             bus.close_all()
             await uploader.disconnect()
             await checkpoint_wal(conn)
@@ -114,12 +141,24 @@ def create_app(
         docs_url=None if cfg.app_env == "production" else "/docs",
         redoc_url=None,
     )
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=cfg.session_secret or "dev-test-only-session-secret-key",
+        session_cookie="archiver_session",
+        max_age=cfg.session_max_age_hours * 3600,
+        same_site="strict",
+        https_only=cfg.cookie_secure,
+    )
     app.add_exception_handler(AppError, app_error_handler)  # type: ignore[arg-type]
     app.add_exception_handler(RequestValidationError, validation_error_handler)  # type: ignore[arg-type]
+    app.add_exception_handler(AuthRedirectError, _auth_redirect_handler)  # type: ignore[arg-type]
 
-    @app.get("/healthz")
-    async def healthz() -> dict[str, str]:
-        return {"status": "ok"}
+    app.include_router(system_router)
+    app.include_router(auth_router)
+    app.include_router(jobs_router)
+    app.include_router(worker_router)
+    app.include_router(settings_router)
+    app.include_router(events_router)
 
     return app
 
