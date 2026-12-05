@@ -4,10 +4,10 @@
 - Cập nhật lần cuối: 2026-12-05T14:32:00.000Z
 - Phiên số: 1
 - Chế độ: single
-- Vị trí hiện tại: Phase 1 / bước P1.2
+- Vị trí hiện tại: Phase 1 / bước P1.4
 - Trạng thái: IN_PROGRESS
 - Gate đã đạt: [G0]
-- Bước kế tiếp (ghi rõ để người/agent khác làm tiếp): P1.2 — Hiện thực `app/config.py` và `tests/unit/test_config.py`
+- Bước kế tiếp (ghi rõ để người/agent khác làm tiếp): P1.4 — Hiện thực `app/errors.py` (`ERROR_CATALOG` 18 mã, `classify_ytdlp_error`) và `tests/unit/test_errors.py`
 
 ## 1. Môi trường
 | Thành phần | Phiên bản/Trạng thái | Phương án thay thế |
@@ -26,7 +26,9 @@
 |------|-----------|--------|-----------------------|---------|
 | S0.1–S0.4 | OK | — | Kiểm tra docs + môi trường | Đọc đủ 10 tài liệu + kiểm môi trường |
 | S1.1–S1.2 | OK | — | Gate G0 duyệt | Kế hoạch 7 phase + Stage F |
-| P1.1 | OK | pending | `ruff check .` clean; `pytest --collect-only` 0 errors; `telethon 1.46.0`, `yt-dlp 2026.11.23`, `cryptg` OK | Cài đủ `requirements-dev.txt` vào `.venv` |
+| P1.1 | OK | 8e359ef | `ruff check .` clean; `pytest --collect-only` 0 errors; `telethon 1.46.0`, `yt-dlp 2026.11.23`, `cryptg` OK | Cài đủ `requirements-dev.txt` vào `.venv` |
+| P1.2 | OK | d7be09b | `pytest tests/unit/test_config.py` -> 15 passed; `APP_ENV=test get_settings()` OK | Cấu hình & validators đủ theo bảng `.env` |
+| P1.3 | OK | pending | `pytest tests/unit/test_db.py` -> 3 passed; `ruff` clean | Idempotent v1 schema, 4 bảng, 7 index, 1 trigger |
 
 ## 3. Nhật ký quyết định
 | ID | Bước | Bối cảnh | Phương án | Chọn | Lý do | Tác động | Đảo ngược được |
