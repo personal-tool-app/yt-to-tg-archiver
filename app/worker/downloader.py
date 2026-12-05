@@ -2,11 +2,36 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import asyncio
+import contextlib
+import logging
+import os
+import re
+import shutil
+import threading
+import time
+from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
-from app.errors import AppError
+from app.config import Settings
+from app.errors import AppError, classify_ytdlp_error
+from app.worker.cleanup import disk_free_bytes
+
+logger = logging.getLogger(__name__)
+
+_YTDLP_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ytdlp")
+_EXCLUDED_RESULT_SUFFIXES = frozenset({".part", ".ytdl", ".jpg", ".jpeg", ".png", ".webp", ".txt"})
+
+
+class DownloadCancelled(Exception):
+    """Internal exception raised from yt-dlp progress hook on cancel or hard guard."""
+
+    def __init__(self, error_code: str | None = None, message: str = "Cancelled") -> None:
+        super().__init__(message)
+        self.error_code = error_code
 
 
 @dataclass(frozen=True)
@@ -18,6 +43,20 @@ class FormatPlan:
     est_bytes: int | None
     merge_ext: str
     is_streamable: bool
+
+
+def parse_rate(rate_str: str) -> int | None:
+    """Parse yt-dlp rate limit strings like '4M' or '500K' into bytes/sec."""
+    raw = (rate_str or "").strip().upper()
+    if not raw:
+        return None
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([KMG])?B?", raw)
+    if not m:
+        return None
+    val = float(m.group(1))
+    unit = m.group(2)
+    mult = {"K": 1024, "M": 1024**2, "G": 1024**3}.get(unit or "", 1)
+    return int(val * mult)
 
 
 def _estimate_stream_bytes(fmt: dict[str, Any], duration: float) -> int | None:
@@ -228,3 +267,353 @@ def choose_format(
         free_bytes=free_bytes,
         safety_bytes=safety_bytes,
     )
+
+
+def validate_info(info: dict[str, Any]) -> None:
+    """Validate extracted metadata before choosing formats or downloading."""
+    live_status = str(info.get("live_status") or "").lower()
+    if bool(info.get("is_live")) or live_status in ("is_live", "is_upcoming"):
+        raise AppError.from_catalog(
+            "LIVE_NOT_ARCHIVABLE",
+            "Video đang phát trực tiếp hoặc chưa công chiếu.",
+        )
+    availability = str(info.get("availability") or "").lower()
+    if availability in ("private", "premium_only"):
+        raise AppError.from_catalog("VIDEO_UNAVAILABLE", f"Video unavailable ({availability})")
+    if availability == "needs_auth":
+        raise AppError.from_catalog("AGE_RESTRICTED", "Video requires authentication")
+    if availability == "subscriber_only":
+        raise AppError.from_catalog("MEMBERS_ONLY", "Video is members-only")
+
+
+def prepare_cookie_copy(cookies_src: Path, work_dir: Path) -> Path | None:
+    """Copy cookies.txt into the per-job work directory so yt-dlp never mutates the master copy."""
+    if not cookies_src.is_file():
+        return None
+    work_dir.mkdir(parents=True, exist_ok=True)
+    dest = work_dir / "cookies.txt"
+    shutil.copy2(cookies_src, dest)
+    with contextlib.suppress(OSError):
+        os.chmod(dest, 0o600)
+    return dest
+
+
+def _has_valid_youtube_cookie(raw_bytes: bytes) -> bool:
+    if b"\x00" in raw_bytes:
+        return False
+    text = raw_bytes.decode("utf-8", errors="ignore")
+    lines = text.splitlines()
+    if not lines:
+        return False
+    header_ok = any(
+        "Netscape HTTP Cookie File" in ln or "HTTP Cookie File" in ln for ln in lines[:5]
+    )
+    if not header_ok:
+        return False
+    for ln in lines:
+        s = ln.strip()
+        if not s or s.startswith("#"):
+            continue
+        parts = s.split("\t")
+        if len(parts) == 7:
+            domain = parts[0].lower().lstrip(".")
+            if domain.endswith("youtube.com") or domain.endswith("google.com"):
+                return True
+    return False
+
+
+def save_cookie_copy_back(cookie_copy: Path | None, cookies_dst: Path) -> None:
+    """Atomically write back updated job cookies if still valid Netscape YouTube cookies."""
+    if cookie_copy is None or not cookie_copy.is_file():
+        return
+    try:
+        data = cookie_copy.read_bytes()
+    except OSError:
+        return
+    if not _has_valid_youtube_cookie(data):
+        return
+    cookies_dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp_file = cookies_dst.parent / f".cookies.tmp.{os.getpid()}"
+    tmp_file.write_bytes(data)
+    with contextlib.suppress(OSError):
+        os.chmod(tmp_file, 0o600)
+    os.replace(tmp_file, cookies_dst)
+    with contextlib.suppress(OSError):
+        os.chmod(cookies_dst, 0o600)
+
+
+class _YtdlpLogger:
+    """yt-dlp logger forwarding warnings/errors without leaking secrets."""
+
+    def __init__(self, on_log: Callable[[str, str], None] | None = None) -> None:
+        self._on_log = on_log
+
+    def debug(self, msg: str) -> None:
+        return None
+
+    def info(self, msg: str) -> None:
+        return None
+
+    def warning(self, msg: str) -> None:
+        logger.debug("yt-dlp warning: %s", msg)
+        if self._on_log and msg:
+            self._on_log("warn", msg)
+
+    def error(self, msg: str) -> None:
+        logger.warning("yt-dlp error: %s", msg)
+        if self._on_log and msg:
+            self._on_log("error", msg)
+
+
+def _default_ydl_factory(opts: dict[str, Any]) -> Any:
+    import yt_dlp
+
+    return yt_dlp.YoutubeDL(opts)
+
+
+def _js_runtimes_opt(settings: Settings) -> dict[str, dict[str, str]]:
+    cfg = {"path": settings.js_runtime_path} if settings.js_runtime_path else {}
+    return {settings.js_runtime: cfg}
+
+
+def _ffmpeg_location() -> str | None:
+    ff = shutil.which("ffmpeg")
+    if ff:
+        return str(Path(ff).parent)
+    if Path("/usr/local/bin/ffmpeg").exists():
+        return "/usr/local/bin"
+    return None
+
+
+def build_info_opts(
+    settings: Settings,
+    cookie_copy: Path | None,
+    *,
+    on_log: Callable[[str, str], None] | None = None,
+) -> dict[str, Any]:
+    """Build yt-dlp options for metadata extraction only (TECH_STACK.md §4.3)."""
+    opts: dict[str, Any] = {
+        "skip_download": True,
+        "format": None,
+        "extract_flat": False,
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": False,
+        "noprogress": True,
+        "logger": _YtdlpLogger(on_log),
+        "extractor_retries": 2,
+        "socket_timeout": settings.ytdlp_socket_timeout_sec,
+        "check_formats": False,
+        "js_runtimes": _js_runtimes_opt(settings),
+    }
+    if cookie_copy is not None:
+        opts["cookiefile"] = str(cookie_copy)
+    return opts
+
+
+def build_download_opts(
+    work_dir: Path,
+    plan: FormatPlan,
+    settings: Settings,
+    cookie_copy: Path | None,
+    *,
+    progress_hooks: list[Callable[[dict[str, Any]], None]],
+    postprocessor_hooks: list[Callable[[dict[str, Any]], None]],
+    on_log: Callable[[str, str], None] | None = None,
+) -> dict[str, Any]:
+    """Build yt-dlp options for guarded video download + merge (TECH_STACK.md §4.2)."""
+    opts: dict[str, Any] = {
+        "format": plan.format_id,
+        "outtmpl": str(work_dir / "%(id)s.%(ext)s"),
+        "merge_output_format": plan.merge_ext,
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": False,
+        "noprogress": True,
+        "logger": _YtdlpLogger(on_log),
+        "progress_hooks": progress_hooks,
+        "postprocessor_hooks": postprocessor_hooks,
+        "sleep_interval": settings.ytdlp_sleep_min_sec,
+        "max_sleep_interval": settings.ytdlp_sleep_max_sec,
+        "sleep_interval_requests": 1,
+        "retries": 5,
+        "fragment_retries": 5,
+        "extractor_retries": 2,
+        "file_access_retries": 2,
+        "socket_timeout": settings.ytdlp_socket_timeout_sec,
+        "concurrent_fragment_downloads": 1,
+        "max_filesize": settings.max_file_size_bytes,
+        "ratelimit": parse_rate(settings.ytdlp_rate_limit),
+        "check_formats": False,
+        "writethumbnail": False,
+        "writeinfojson": False,
+        "writesubtitles": False,
+        "overwrites": True,
+        "continuedl": False,
+        "geo_bypass": False,
+        "postprocessor_args": {"merger+ffmpeg_o": ["-c", "copy", "-movflags", "+faststart"]},
+        "js_runtimes": _js_runtimes_opt(settings),
+    }
+    ff_loc = _ffmpeg_location()
+    if ff_loc:
+        opts["ffmpeg_location"] = ff_loc
+    if cookie_copy is not None:
+        opts["cookiefile"] = str(cookie_copy)
+    return opts
+
+
+async def fetch_info(
+    url: str,
+    settings: Settings,
+    cookie_copy: Path | None = None,
+    *,
+    on_log: Callable[[str, str], None] | None = None,
+    ydl_factory: Callable[[dict[str, Any]], Any] | None = None,
+) -> dict[str, Any]:
+    """Extract video metadata without downloading in the dedicated yt-dlp executor."""
+    loop = asyncio.get_running_loop()
+
+    def _dispatch_log(lvl: str, msg: str) -> None:
+        if on_log is not None:
+            loop.call_soon_threadsafe(on_log, lvl, msg)
+
+    opts = build_info_opts(settings, cookie_copy, on_log=_dispatch_log if on_log else None)
+    factory = ydl_factory or _default_ydl_factory
+
+    def _run() -> dict[str, Any]:
+        with factory(opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+        if not isinstance(info, dict):
+            raise AppError.from_catalog("DOWNLOAD_FAILED", "Không đọc được thông tin video.")
+        return info
+
+    try:
+        return await loop.run_in_executor(_YTDLP_EXECUTOR, _run)
+    except AppError:
+        raise
+    except Exception as exc:
+        raise classify_ytdlp_error(str(exc)) from exc
+
+
+def find_downloaded_file(work_dir: Path, video_id: str) -> Path:
+    """Locate merged output file via glob excluding temp/image/cookie files (EC-18)."""
+    candidates = [
+        p
+        for p in work_dir.glob(f"{video_id}.*")
+        if p.is_file() and p.suffix.lower() not in _EXCLUDED_RESULT_SUFFIXES
+    ]
+    if not candidates:
+        raise AppError.from_catalog(
+            "DOWNLOAD_FAILED",
+            "Không tìm thấy tệp video hoàn chỉnh sau khi tải.",
+        )
+    # Prefer merged container (.mp4/.mkv) or largest file
+    candidates.sort(
+        key=lambda p: (
+            1 if p.suffix.lower() in (".mp4", ".mkv") else 0,
+            p.stat().st_size,
+        ),
+        reverse=True,
+    )
+    return candidates[0]
+
+
+async def download(
+    url: str,
+    video_id: str,
+    plan: FormatPlan,
+    work_dir: Path,
+    settings: Settings,
+    cookie_copy: Path | None = None,
+    *,
+    on_progress: Callable[[int, int | None], None] | None = None,
+    on_phase: Callable[[str], None] | None = None,
+    on_log: Callable[[str, str], None] | None = None,
+    cancel_event: threading.Event | None = None,
+    disk_free_fn: Callable[[Path], int] = disk_free_bytes,
+    ydl_factory: Callable[[dict[str, Any]], Any] | None = None,
+) -> Path:
+    """Download and merge video into work_dir with size, disk, and cancel guards."""
+    loop = asyncio.get_running_loop()
+    factory = ydl_factory or _default_ydl_factory
+
+    stream_done: dict[str, int] = {}
+    stream_total: dict[str, int] = {}
+    last_disk_check = 0.0
+
+    def _dispatch_log(lvl: str, msg: str) -> None:
+        if on_log is not None:
+            loop.call_soon_threadsafe(on_log, lvl, msg)
+
+    def _progress_hook(d: dict[str, Any]) -> None:
+        nonlocal last_disk_check
+        if cancel_event is not None and cancel_event.is_set():
+            raise DownloadCancelled(None, "Download cancelled")
+
+        now = time.monotonic()
+        if now - last_disk_check >= 5.0:
+            last_disk_check = now
+            if disk_free_fn(work_dir) < settings.disk_hard_stop_bytes:
+                raise DownloadCancelled("INSUFFICIENT_DISK", "Free disk below hard stop")
+
+        info_dict = d.get("info_dict") or {}
+        key = str(info_dict.get("format_id") or d.get("filename") or "default")
+        status = d.get("status")
+        total = d.get("total_bytes") or d.get("total_bytes_estimate")
+        if total and int(total) > 0:
+            stream_total[key] = int(total)
+
+        if status == "finished":
+            if key in stream_total:
+                stream_done[key] = stream_total[key]
+            elif d.get("downloaded_bytes") is not None:
+                stream_done[key] = int(d["downloaded_bytes"])
+        else:
+            downloaded = int(d.get("downloaded_bytes") or 0)
+            stream_done[key] = downloaded
+
+        combined_done = sum(stream_done.values())
+        if combined_done > settings.max_file_size_bytes:
+            raise DownloadCancelled(
+                "FILE_TOO_LARGE",
+                "Tệp tải về vượt quá giới hạn kích thước cho phép.",
+            )
+
+        est_total = plan.est_bytes or (sum(stream_total.values()) if stream_total else None)
+        if on_progress is not None:
+            loop.call_soon_threadsafe(on_progress, combined_done, est_total)
+
+    def _postprocessor_hook(d: dict[str, Any]) -> None:
+        if cancel_event is not None and cancel_event.is_set():
+            raise DownloadCancelled(None, "Download cancelled")
+        if d.get("status") == "started" and on_phase is not None:
+            loop.call_soon_threadsafe(on_phase, "merging")
+
+    opts = build_download_opts(
+        work_dir,
+        plan,
+        settings,
+        cookie_copy,
+        progress_hooks=[_progress_hook],
+        postprocessor_hooks=[_postprocessor_hook],
+        on_log=_dispatch_log if on_log else None,
+    )
+
+    def _run() -> Path:
+        work_dir.mkdir(parents=True, exist_ok=True)
+        with factory(opts) as ydl:
+            ydl.download([url])
+        return find_downloaded_file(work_dir, video_id)
+
+    try:
+        return await loop.run_in_executor(_YTDLP_EXECUTOR, _run)
+    except DownloadCancelled as exc:
+        if exc.error_code == "FILE_TOO_LARGE":
+            raise AppError.from_catalog("FILE_TOO_LARGE", str(exc)) from exc
+        if exc.error_code == "INSUFFICIENT_DISK":
+            raise AppError.from_catalog("INSUFFICIENT_DISK", str(exc)) from exc
+        raise asyncio.CancelledError() from exc
+    except AppError:
+        raise
+    except Exception as exc:
+        raise classify_ytdlp_error(str(exc)) from exc
