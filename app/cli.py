@@ -4,9 +4,14 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import getpass
+import os
+import sqlite3
 import sys
 from collections.abc import Sequence
+from datetime import UTC, datetime
+from pathlib import Path
 
 from pydantic import ValidationError
 
@@ -93,12 +98,61 @@ def _cmd_hash_password() -> int:
     return 0
 
 
+def backup_database(db_path: Path, backup_dir: Path | None = None, *, keep: int = 7) -> Path:
+    """Create an online SQLite backup via sqlite3.Connection.backup and retain newest `keep`."""
+    if not db_path.is_file():
+        raise FileNotFoundError(f"Database file not found: {db_path}")
+
+    target_dir = backup_dir or (db_path.parent / "backups")
+    target_dir.mkdir(parents=True, exist_ok=True)
+    with contextlib.suppress(OSError):
+        os.chmod(target_dir, 0o700)
+
+    ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    dest = target_dir / f"archiver-{ts}.db"
+    if dest.exists():
+        ts_micro = datetime.now(UTC).strftime("%Y%m%dT%H%M%S_%fZ")
+        dest = target_dir / f"archiver-{ts_micro}.db"
+
+    src_conn = sqlite3.connect(str(db_path))
+    dst_conn = sqlite3.connect(str(dest))
+    try:
+        src_conn.backup(dst_conn)
+    finally:
+        dst_conn.close()
+        src_conn.close()
+
+    with contextlib.suppress(OSError):
+        os.chmod(dest, 0o600)
+
+    backups = sorted(target_dir.glob("archiver-*.db"), key=lambda p: p.name, reverse=True)
+    for old in backups[keep:]:
+        old.unlink(missing_ok=True)
+    return dest
+
+
+def _cmd_backup_db() -> int:
+    try:
+        settings = Settings()
+    except ValidationError as exc:
+        print(f"Configuration error:\n{exc}", file=sys.stderr)
+        return 1
+    try:
+        dest = backup_database(settings.db_file)
+        print(f"Backup created: {dest}")
+        return 0
+    except Exception as exc:
+        print(f"Backup failed: {exc}", file=sys.stderr)
+        return 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("check-env", help="Print sanitized environment and runtime checks")
     sub.add_parser("verify-telegram", help="Verify Telethon bot connection and channel access")
     sub.add_parser("hash-password", help="Generate scrypt hash for ADMIN_PASSWORD_HASH")
+    sub.add_parser("backup-db", help="Backup SQLite database and keep 7 newest snapshots")
 
     args = parser.parse_args(argv)
     if args.command == "check-env":
@@ -107,6 +161,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return asyncio.run(_cmd_verify_telegram())
     if args.command == "hash-password":
         return _cmd_hash_password()
+    if args.command == "backup-db":
+        return _cmd_backup_db()
     return 1
 
 
