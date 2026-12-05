@@ -4,10 +4,10 @@
 - Cập nhật lần cuối: 2026-12-05T14:32:00.000Z
 - Phiên số: 1
 - Chế độ: single
-- Vị trí hiện tại: Phase 6 / bước P6.1
+- Vị trí hiện tại: Phase 7 / bước P7.1
 - Trạng thái: IN_PROGRESS
-- Gate đã đạt: [G0, G1, G2, G3, G4, G5]
-- Bước kế tiếp (ghi rõ để người/agent khác làm tiếp): P6.1 — Siết bảo mật (`LoginRateLimiter`, CSRF Origin, security headers) và `tests/integration/test_security.py`
+- Gate đã đạt: [G0, G1, G2, G3, G4, G5, G6]
+- Bước kế tiếp (ghi rõ để người/agent khác làm tiếp): P7.1–P7.6 — `test_e2e.py`, `test_route_auth.py`, `test_disk_limits.py`, `scripts/audit.sh`, `scripts/measure.sh`, `requirements.lock`, `docs/VERIFICATION.md` và Gate G7
 
 ## 1. Môi trường
 | Thành phần | Phiên bản/Trạng thái | Phương án thay thế |
@@ -46,7 +46,10 @@
 | P4.1 | OK | 26f922e | `pytest tests/unit/test_auth.py` -> 2 passed; `ruff` clean | scrypt `16384:8:1`, `require_auth`, `/login`, `/logout`, CLI `hash-password` |
 | P4.2–P4.7 / G4 | OK | 656e677 | `ruff` clean; `pytest -q` -> 141 passed (test_api 3 passed, test_sse 2 passed) | Đủ toàn bộ REST API §4–§5 và SSE `/api/events` + `SystemSampler` |
 | P5.1–P5.2 | OK | 87be3a5 | `pytest tests/unit/test_ui_copy.py` -> 2 passed; `ruff` clean | Lượt 1 (`D-002`) + `ui_copy.py` đủ 18 mã lỗi, 5/5/7 nhãn |
-| P5.3–P5.8 / G5 | OK | pending | `ruff` clean; `pytest -q` -> 146 passed (`test_ui_rules` 2 passed, `test_pages` 1 passed); `app.js` 279 dòng | Gate G5 đạt; P5.8 kiểm bằng mắt: chưa kiểm tra bằng mắt (`HUMAN_TODO` #6) |
+| P5.3–P5.8 / G5 | OK | d5a9738 | `ruff` clean; `pytest -q` -> 146 passed (`test_ui_rules` 2 passed, `test_pages` 1 passed); `app.js` 279 dòng | Gate G5 đạt; P5.8 kiểm bằng mắt: chưa kiểm tra bằng mắt (`HUMAN_TODO` #6) |
+| P6.1 | OK | 8033d08 | `pytest tests/integration/test_security.py` -> 2 passed; `ruff` clean | Rate limit 429, CSRF 403, security headers, không lộ secret |
+| P6.2–P6.3 | OK | 3ea4759 | `pytest -k "recovery or lifespan or cli"` -> 8 passed; `ruff` clean | Recovery downloading/uploading, `quick_check`, `backup-db` giữ 7 bản |
+| P6.4–P6.6 / G6 | OK / UNVERIFIED (Docker runtime) | pending | `docker compose config -q` exit 0; `bash -n` 3 scripts OK; `pytest -q` -> 152 passed; `ruff` clean | Docker build/up/inspect/smoke_test ghi `UNVERIFIED` vì daemon chưa chạy (`HUMAN_TODO` #5) |
 
 ## 3. Nhật ký quyết định
 | ID | Bước | Bối cảnh | Phương án | Chọn | Lý do | Tác động | Đảo ngược được |
@@ -58,6 +61,11 @@
 | R-001 | Thiếu `ffmpeg`/`deno`/Docker daemon trên máy Windows dev | Đang theo dõi | Mock + fixture cho CI/test; đánh dấu `UNVERIFIED` và ghi `HUMAN_TODO.md` |
 
 ## 5. Báo cáo phase
+### Phase 6 (Gate G6)
+- File chính: `app/auth.py`, `app/routers/auth.py`, `app/main.py`, `app/cli.py`, `Dockerfile`, `docker-compose.yml`, `scripts/{entrypoint.sh,backup_db.sh,smoke_test.sh}`, `deploy/*.example`, `README.md`, `tests/integration/{test_security.py,test_recovery.py,test_lifespan.py}`, `tests/unit/test_cli.py`.
+- DoD: [x] `ruff` sạch + `pytest -q` 152 passed; [x] rate-limit 6 lần → 429, CSRF Origin lạ → 403, security headers + không log secret; [x] test `kill -9` recovery & `quick_check` fail log `CRITICAL`; [x] `backup-db` giữ 7 bản; [x] `docker compose config` exit 0, `bash -n scripts/*.sh` sạch; [ ] `docker compose build/up/inspect/smoke_test.sh` (`UNVERIFIED` vì Docker daemon chưa chạy trên Windows -> `HUMAN_TODO.md` #5).
+- Vấn đề cần người quyết: Chạy Docker build & smoke test trên VPS Linux (`HUMAN_TODO.md` #5).
+
 ### Phase 5 (Gate G5)
 - File chính: `app/ui_copy.py`, `app/routers/pages.py`, `app/templates/base.html`, `app/templates/login.html`, `app/templates/index.html`, `app/templates/partials/{macros,stats,jobs_table,job_detail}.html`, `app/static/app.js`, `app/main.py`, `tests/unit/test_ui_copy.py`, `tests/unit/test_ui_rules.py`, `tests/integration/test_pages.py`.
 - DoD: [x] `ruff` sạch + `pytest -q` 146 passed; [x] `test_ui_copy` & `test_ui_rules` xanh (không màu Tailwind mặc định, không emoji/gradient/kính mờ/IN HOA/`animate-*`/`|safe`/thuật ngữ thô/`<14px`, tương phản WCAG đạt ≥4,5:1 và ≥3,0:1); [x] `app.js` 279 dòng ≤ 300; [x] `test_pages` kiểm auth 303, 7 DOM ID, escape XSS, khối lỗi thân thiện; [ ] P5.8 kiểm bằng mắt ở 1280px/390px: **chưa kiểm tra bằng mắt** (ghi vào `HUMAN_TODO.md` #6).

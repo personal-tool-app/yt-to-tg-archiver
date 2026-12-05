@@ -1,0 +1,26 @@
+[Unit]
+Description=YT-to-TG Archiver
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=archiver
+WorkingDirectory=/opt/yt-to-tg-archiver
+EnvironmentFile=/opt/yt-to-tg-archiver/.env
+ExecStart=/opt/yt-to-tg-archiver/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8080 --workers 1 --no-access-log --timeout-graceful-shutdown 30
+Restart=always
+RestartSec=5
+TimeoutStopSec=60
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=60%
+MemoryMax=512M
+MemorySwapMax=256M
+TasksMax=200
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/opt/yt-to-tg-archiver/data /opt/yt-to-tg-archiver/tmp
+
+[Install]
+WantedBy=multi-user.target

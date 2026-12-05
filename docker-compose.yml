@@ -1,0 +1,39 @@
+services:
+  archiver:
+    build: .
+    image: yt-to-tg-archiver:latest
+    container_name: yt-tg-archiver
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    environment:
+      APP_HOST: "0.0.0.0"
+      APP_PORT: "8080"
+      DATA_DIR: /app/data
+      TMP_DIR: /app/tmp
+      DB_PATH: /app/data/archiver.db
+      COOKIES_PATH: /app/data/cookies.txt
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./data:/app/data
+      - ./tmp:/app/tmp
+    cpus: "0.6"
+    cpu_shares: 256
+    mem_limit: 512m
+    memswap_limit: 768m
+    pids_limit: 200
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

@@ -1,0 +1,12 @@
+archiver.example.com {
+    encode gzip
+    request_body {
+        max_size 2MB
+    }
+    reverse_proxy 127.0.0.1:8080 {
+        flush_interval -1
+        transport http {
+            read_timeout 1h
+        }
+    }
+}
