@@ -1,4 +1,4 @@
-"""FastAPI application factory, middleware, lifespan, and router wiring."""
+"""FastAPI application factory, security middleware, lifespan, and router wiring."""
 
 from __future__ import annotations
 
@@ -6,18 +6,19 @@ import asyncio
 import contextlib
 import logging
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.auth import AuthRedirectError
+from app.auth import AuthRedirectError, LoginRateLimiter
 from app.config import Settings, get_settings
 from app.db import checkpoint_wal, connect, init_db, quick_check
 from app.errors import AppError, app_error_handler, validation_error_handler
@@ -31,12 +32,15 @@ from app.routers.pages import router as pages_router
 from app.routers.settings import router as settings_router
 from app.routers.system import router as system_router
 from app.routers.worker import router as worker_router
+from app.system import check_cryptg, check_ffmpeg, check_js_runtime
 from app.worker.cleanup import wipe_tmp
 from app.worker.manager import WorkerManager
 from app.worker.pipeline import Pipeline
 from app.worker.uploader import get_uploader
 
 logger = logging.getLogger(__name__)
+_MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+_TRUSTED_PROXY_IPS = frozenset({"127.0.0.1", "::1"})
 
 
 def _configure_logging(level: str) -> None:
@@ -48,6 +52,15 @@ def _configure_logging(level: str) -> None:
 
 async def _auth_redirect_handler(_request: Request, _exc: AuthRedirectError) -> RedirectResponse:
     return RedirectResponse("/login", status_code=303)
+
+
+def _expected_request_host(request: Request) -> str:
+    peer = request.client.host if request.client else ""
+    if peer in _TRUSTED_PROXY_IPS:
+        xfh = request.headers.get("x-forwarded-host", "").split(",")[0].strip().lower()
+        if xfh:
+            return xfh
+    return request.headers.get("host", "").strip().lower()
 
 
 def create_app(
@@ -81,6 +94,7 @@ def create_app(
         bus = EventBus(max_clients=cfg.sse_max_clients)
         wiped = wipe_tmp(cfg.tmp_dir)
         recovered = await repo.recover_jobs()
+        pruned_logs = await repo.prune_logs(30)
 
         uploader = get_uploader(cfg, repo=repo, bus=bus)
         if start_worker or cfg.upload_backend == "dummy":
@@ -96,6 +110,14 @@ def create_app(
                 else:
                     raise
 
+        if not check_cryptg():
+            logger.warning("cryptg is not installed; Telethon encryption will use pure Python")
+        if not check_ffmpeg():
+            logger.warning("ffmpeg/ffprobe not found in PATH")
+        js_info = await check_js_runtime(cfg.js_runtime, cfg.js_runtime_path)
+        if not js_info["available"]:
+            logger.warning("JS runtime '%s' is not available in PATH", cfg.js_runtime)
+
         pipeline = Pipeline(cfg, repo, bus, uploader)
         manager = WorkerManager(cfg, repo, bus, pipeline)
         bg_tasks: set[asyncio.Task[Any]] = set()
@@ -108,6 +130,8 @@ def create_app(
         app.state.pipeline = pipeline
         app.state.manager = manager
         app.state.bg_tasks = bg_tasks
+        app.state.login_limiter = LoginRateLimiter()
+        app.state.login_fail_delay_sec = 0.3
         app.state.started_monotonic = time.monotonic()
 
         sampler_task = asyncio.create_task(system_sampler_loop(app, 5.0), name="system-sampler")
@@ -115,10 +139,10 @@ def create_app(
             await manager.start()
 
         logger.info(
-            "Startup complete (wiped=%d tmp entries, recovered=%d jobs, start_worker=%s)",
+            "Startup complete (wiped=%d tmp entries, recovered=%d jobs, pruned_logs=%d)",
             wiped,
             recovered,
-            start_worker,
+            pruned_logs,
         )
 
         try:
@@ -144,6 +168,39 @@ def create_app(
         docs_url=None if cfg.app_env == "production" else "/docs",
         redoc_url=None,
     )
+
+    @app.middleware("http")
+    async def security_and_csrf_middleware(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        if request.method in _MUTATING_METHODS:
+            origin = request.headers.get("origin")
+            if origin is not None:
+                origin_host = urlparse(origin).netloc.lower()
+                expected = _expected_request_host(request)
+                if not origin_host or not expected or origin_host != expected:
+                    return JSONResponse(
+                        status_code=403,
+                        content={
+                            "error": {
+                                "code": "CSRF_ORIGIN_MISMATCH",
+                                "message": "Nguồn yêu cầu không hợp lệ.",
+                            }
+                        },
+                    )
+
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "same-origin")
+        path = request.url.path
+        if (
+            path.startswith("/api/") or path == "/" or path.startswith("/ui/")
+        ) and path != "/api/events":
+            response.headers.setdefault("Cache-Control", "no-store")
+        return response
+
     app.add_middleware(
         SessionMiddleware,
         secret_key=cfg.session_secret or "dev-test-only-session-secret-key",
