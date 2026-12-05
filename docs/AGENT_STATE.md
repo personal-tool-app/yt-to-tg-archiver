@@ -4,10 +4,10 @@
 - Cập nhật lần cuối: 2026-12-05T14:32:00.000Z
 - Phiên số: 1
 - Chế độ: single
-- Vị trí hiện tại: Phase 3 / bước P3.1
+- Vị trí hiện tại: Phase 4 / bước P4.2
 - Trạng thái: IN_PROGRESS
-- Gate đã đạt: [G0, G1, G2]
-- Bước kế tiếp (ghi rõ để người/agent khác làm tiếp): P3.1–P3.4 — Hiện thực `TelegramUploader` và `build_message_link` trong `app/worker/uploader.py` và `tests/unit/test_uploader.py`
+- Gate đã đạt: [G0, G1, G2, G3]
+- Bước kế tiếp (ghi rõ để người/agent khác làm tiếp): P4.2–P4.5 — Hiện thực `routers/jobs.py`, `worker.py`, `system.py`, `settings.py`
 
 ## 1. Môi trường
 | Thành phần | Phiên bản/Trạng thái | Phương án thay thế |
@@ -34,13 +34,16 @@
 | P1.6–P1.7 | OK | 9ea1483 | `pytest tests/unit/test_repo.py` -> 7 passed; `ruff` clean | Toàn bộ SQL trong `repo.py`, backoff/claim/recover đúng spec |
 | P1.8 | OK | 5fbcfad | `pytest tests/unit/test_events.py` -> 4 passed; `ruff` clean | EventBus (SSE_LIMIT, drop oldest progress), ProgressReporter 5s |
 | P1.9 / G1 | OK | f500006 | `ruff` clean; `pytest -q` -> 102 passed; live `uvicorn` `/healthz` 200 OK; SQL chỉ ở `repo.py`/`db.py` | Gate G1 đạt toàn bộ DoD Phase 1 |
-| P2.1 | OK | pending | `pytest -k "cleanup or system"` -> 2 passed; `ruff` clean | `cleanup.py` và `system.py` đầy đủ |
+| P2.1 | OK | dd2c5ba | `pytest -k "cleanup or system"` -> 2 passed; `ruff` clean | `cleanup.py` và `system.py` đầy đủ |
 | P2.2 | OK | 772f301 | `pytest tests/unit/test_format_selection.py` -> 6 passed; `ruff` clean | `choose_format()` thuần với 6 kịch bản fixture |
 | P2.3 | OK | 4c82b86 | `pytest -k "downloader or format_selection"` -> 11 passed; `ruff` clean | `fetch_info`, `validate_info`, `download` + guards + cookies copy |
 | P2.4–P2.5 | OK | ea149d4 | `pytest tests/unit/test_caption.py tests/unit/test_media_parse.py tests/unit/test_dummy_uploader.py` -> 7 passed; `ruff` clean | `media.py` (`-c copy`, thumbnail, caption ≤ 1024), `Uploader` Protocol, `DummyUploader` |
 | P2.6 | OK | 864656d | `pytest tests/unit/test_extractor.py` -> 1 passed; `ruff` clean | Lô 200, bỏ tab thiếu bằng warn, `source_update` SSE |
 | P2.7 | OK | b84f682 | `pytest tests/integration/test_worker_pipeline.py` -> 2 passed; `ruff` clean | Pipeline sequential, `finally` shield cleanup, cancel vs shutdown |
-| P2.8–P2.9 / G2 | OK | pending | `ruff` clean; `pytest -q` -> 128 passed; grep `libx264\|shell=True` rỗng | Gate G2 đạt; sửa `db.transaction()` khóa per-connection chống race |
+| P2.8–P2.9 / G2 | OK | 79e2475 | `ruff` clean; `pytest -q` -> 128 passed; grep `libx264\|shell=True` rỗng | Gate G2 đạt; sửa `db.transaction()` khóa per-connection chống race |
+| P3.1–P3.4 | OK | 1626adf | `pytest tests/unit/test_uploader.py` -> 4 passed; `ruff` clean | `TelegramUploader` (path str, streaming, FloodWait, retry 5/15/45s, links) |
+| P3.5–P3.6 / G3 | OK | e5fa963 | `ruff` clean; `pytest -q` -> 134 passed; `cli check-env` & `verify-telegram` OK | Gate G3 đạt; `TELEGRAM_AUTH` auto-pause, CLI sạch |
+| P4.1 | OK | pending | `pytest tests/unit/test_auth.py` -> 2 passed; `ruff` clean | scrypt `16384:8:1`, `require_auth`, `/login`, `/logout`, CLI `hash-password` |
 
 ## 3. Nhật ký quyết định
 | ID | Bước | Bối cảnh | Phương án | Chọn | Lý do | Tác động | Đảo ngược được |
@@ -52,6 +55,11 @@
 | R-001 | Thiếu `ffmpeg`/`deno`/Docker daemon trên máy Windows dev | Đang theo dõi | Mock + fixture cho CI/test; đánh dấu `UNVERIFIED` và ghi `HUMAN_TODO.md` |
 
 ## 5. Báo cáo phase
+### Phase 3 (Gate G3)
+- File chính: `app/worker/uploader.py`, `app/main.py`, `app/cli.py`, `tests/unit/test_uploader.py`, `tests/integration/test_telegram_auth.py`.
+- DoD: [x] `ruff` sạch + `pytest -q` 134 passed; [x] `UPLOAD_BACKEND=dummy` mọi test Phase 2 xanh; [x] `FakeClient` nhận `file` là đường dẫn `str`, `supports_streaming=True`, `DocumentAttributeVideo`, `thumb` đường dẫn, `part_size_kb=512`; [x] FloodWait phát `job_update` (`phase_detail='flood_wait'`, `wait_until`) và sleep không vượt `TG_MAX_FLOOD_RETRIES`; [x] `TELEGRAM_AUTH` auto-pause worker, job về `pending`; [x] `cli check-env` & `verify-telegram` chạy sạch; [ ] `verify-telegram` + upload thật với token thật (`UNVERIFIED` -> `HUMAN_TODO.md`).
+- Vấn đề cần người quyết: Không có.
+
 ### Phase 2 (Gate G2)
 - File chính: `app/worker/cleanup.py`, `app/system.py`, `app/worker/downloader.py`, `app/worker/media.py`, `app/worker/uploader.py`, `app/worker/dummy_uploader.py`, `app/worker/extractor.py`, `app/worker/pipeline.py`, `app/worker/manager.py`, `app/main.py`.
 - DoD: [x] `ruff` sạch + `pytest -q` 128 passed; [x] `choose_format` đạt 6 kịch bản fixture; [x] pipeline `DummyUploader` pending→done và dọn `tmp/` kể cả lỗi/cancel; [x] backoff 60/120s, circuit breaker `YOUTUBE_BLOCKED`, `LOW_DISK` pause; [x] pause graceful + bền qua restart; [x] grep `libx264|libx265|shell=True` rỗng; [ ] mạng thật + `UPLOAD_BACKEND=dummy` (cấm mạng thật trong CI -> `UNVERIFIED` ở `HUMAN_TODO.md`).

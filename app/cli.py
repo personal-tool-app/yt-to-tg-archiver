@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import getpass
 import sys
 from collections.abc import Sequence
 
 from pydantic import ValidationError
 
+from app.auth import hash_password
 from app.config import Settings
 from app.errors import AppError
 from app.system import check_cryptg, check_ffmpeg, check_js_runtime, get_ytdlp_version
@@ -78,17 +80,33 @@ async def _cmd_verify_telegram() -> int:
         await uploader.disconnect()
 
 
+def _cmd_hash_password() -> int:
+    pw = getpass.getpass("Admin password: ")
+    if not pw:
+        print("Password cannot be empty.", file=sys.stderr)
+        return 1
+    pw2 = getpass.getpass("Confirm password: ")
+    if pw != pw2:
+        print("Passwords do not match.", file=sys.stderr)
+        return 1
+    print(hash_password(pw))
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("check-env", help="Print sanitized environment and runtime checks")
     sub.add_parser("verify-telegram", help="Verify Telethon bot connection and channel access")
+    sub.add_parser("hash-password", help="Generate scrypt hash for ADMIN_PASSWORD_HASH")
 
     args = parser.parse_args(argv)
     if args.command == "check-env":
         return asyncio.run(_cmd_check_env())
     if args.command == "verify-telegram":
         return asyncio.run(_cmd_verify_telegram())
+    if args.command == "hash-password":
+        return _cmd_hash_password()
     return 1
 
 
