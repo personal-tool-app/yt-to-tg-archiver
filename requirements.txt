@@ -1,0 +1,11 @@
+fastapi>=0.115,<1.0
+uvicorn>=0.32,<1.0
+jinja2>=3.1,<4
+python-multipart>=0.0.12
+itsdangerous>=2.2,<3
+pydantic>=2.9,<3
+pydantic-settings>=2.6,<3
+aiosqlite>=0.20,<1
+yt-dlp[default]>=2025.11.12
+telethon>=1.39,<2
+cryptg>=0.5,<1
