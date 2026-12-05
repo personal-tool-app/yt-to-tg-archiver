@@ -6,7 +6,11 @@ target-version = "py312"
 select = ["E", "F", "I", "B", "UP", "ASYNC", "S", "C4", "SIM"]
 ignore = ["S101"]
 
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S105", "S106"]
+
 [tool.pytest.ini_options]
+pythonpath = ["."]
 asyncio_mode = "auto"
 testpaths = ["tests"]
 addopts = '-m "not network"'
