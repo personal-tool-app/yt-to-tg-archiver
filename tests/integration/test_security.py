@@ -167,3 +167,30 @@ async def test_csrf_origin_security_headers_and_no_secret_logs(
         cookie_secret,
     ):
         assert secret not in log_blob
+
+
+async def test_production_disables_openapi_and_docs(tmp_path: Path) -> None:
+    cfg = Settings(
+        app_env="production",
+        upload_backend="dummy",
+        cookie_secure=False,
+        session_secret="prod-secret-session-token-0123456789",
+        admin_username="admin",
+        admin_password_hash=hash_password("CorrectPassword123!"),
+        data_dir=tmp_path / "data",
+        tmp_dir=tmp_path / "tmp",
+        min_free_disk_mb=1,
+        disk_hard_stop_mb=0,
+        _env_file=None,
+    )
+    app = create_app(cfg, start_worker=False)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://test",
+        ) as client,
+    ):
+        assert (await client.get("/healthz")).status_code == 200
+        assert (await client.get("/docs")).status_code == 404
+        assert (await client.get("/openapi.json")).status_code == 404

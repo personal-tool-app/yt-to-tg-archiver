@@ -269,3 +269,71 @@ async def test_pipeline_errors_cancel_and_shutdown_cleanup(
         assert not (cfg.tmp_dir / f"job_{j3_again['id']}").exists()
     finally:
         await conn.close()
+
+
+async def test_cancel_after_mark_done_preserves_done_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg = Settings(
+        app_env="test",
+        upload_backend="dummy",
+        data_dir=tmp_path / "data",
+        tmp_dir=tmp_path / "tmp",
+        _env_file=None,
+    )
+    conn = await connect(cfg.db_file)
+    await init_db(conn)
+    repo = Repo(conn)
+    bus = EventBus()
+    pipe = Pipeline(cfg, repo, bus, DummyUploader())
+
+    async def fake_fetch(*a: Any, **kw: Any) -> dict[str, Any]:
+        return _fake_info("postdone001")
+
+    async def fake_download(
+        url: str, video_id: str, plan: Any, work_dir: Path, *a: Any, **kw: Any
+    ) -> Path:
+        return await asyncio.to_thread(_write_fake_video, work_dir, video_id, b"ok")
+
+    async def fake_probe(*a: Any, **kw: Any) -> MediaMeta:
+        return MediaMeta(duration=10.0, width=640, height=360, codec="h264", size=2)
+
+    async def fake_thumb(*a: Any, **kw: Any) -> None:
+        return None
+
+    monkeypatch.setattr(downloader, "fetch_info", fake_fetch)
+    monkeypatch.setattr(downloader, "download", fake_download)
+    monkeypatch.setattr(media, "probe", fake_probe)
+    monkeypatch.setattr(media, "make_thumbnail", fake_thumb)
+
+    try:
+        await repo.enqueue_videos(
+            [
+                {
+                    "youtube_video_id": "postdone001",
+                    "url": "https://www.youtube.com/watch?v=postdone001",
+                }
+            ]
+        )
+        job = await repo.claim_next_job()
+        assert job is not None
+
+        task_holder: list[asyncio.Task[Any]] = []
+        orig_mark_done = repo.mark_done
+
+        async def wrapped_mark_done(*args: Any, **kwargs: Any) -> None:
+            await orig_mark_done(*args, **kwargs)
+            task_holder[0].cancel()
+
+        monkeypatch.setattr(repo, "mark_done", wrapped_mark_done)
+
+        task = asyncio.create_task(pipe.process_job(job, cancel_reason_getter=lambda: "shutdown"))
+        task_holder.append(task)
+        outcome = await task
+        assert outcome.status == "done"
+
+        final_job = await repo.get_job(int(job["id"]))
+        assert final_job is not None and final_job["status"] == "done"
+        assert not (cfg.tmp_dir / f"job_{job['id']}").exists()
+    finally:
+        await conn.close()

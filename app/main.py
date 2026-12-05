@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -75,6 +76,8 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         cfg.data_dir.mkdir(parents=True, exist_ok=True)
+        with contextlib.suppress(OSError):
+            os.chmod(cfg.data_dir, 0o700)
         cfg.tmp_dir.mkdir(parents=True, exist_ok=True)
 
         conn = await connect(cfg.db_file)
@@ -166,6 +169,7 @@ def create_app(
         title="YT-to-TG Archiver",
         lifespan=lifespan,
         docs_url=None if cfg.app_env == "production" else "/docs",
+        openapi_url=None if cfg.app_env == "production" else "/openapi.json",
         redoc_url=None,
     )
 

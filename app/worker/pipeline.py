@@ -254,6 +254,13 @@ class Pipeline:
             local_cancel.set()
             if pending_tasks:
                 await asyncio.shield(asyncio.gather(*pending_tasks, return_exceptions=True))
+            current = await self.repo.get_job(job_id)
+            if current is not None and current["status"] == "done":
+                await self._publish_job_update(job_id)
+                self.bus.publish("stats", await self.repo.get_stats())
+                return JobOutcome(status="done")
+            if current is None or current["status"] not in ("downloading", "uploading"):
+                return JobOutcome(status=str(current["status"]) if current else "failed")
             reason = cancel_reason_getter() if cancel_reason_getter else "user"
             if reason == "shutdown":
                 await asyncio.shield(self._handle_shutdown_interrupt(job_id))

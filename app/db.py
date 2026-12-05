@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
@@ -133,6 +135,8 @@ async def connect(db_path: Path) -> aiosqlite.Connection:
     """Open an aiosqlite connection with WAL and resource-bounded PRAGMAs."""
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = await aiosqlite.connect(db_path, isolation_level=None)
+    with contextlib.suppress(OSError):
+        os.chmod(db_path, 0o600)
     conn.row_factory = aiosqlite.Row
     for stmt in PRAGMAS:
         await conn.execute(stmt)
