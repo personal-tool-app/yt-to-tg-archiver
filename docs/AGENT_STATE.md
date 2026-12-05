@@ -4,10 +4,10 @@
 - Cập nhật lần cuối: 2026-12-05T14:32:00.000Z
 - Phiên số: 1
 - Chế độ: single
-- Vị trí hiện tại: Phase 1 / bước P1.8
+- Vị trí hiện tại: Phase 1 / bước P1.9
 - Trạng thái: IN_PROGRESS
 - Gate đã đạt: [G0]
-- Bước kế tiếp (ghi rõ để người/agent khác làm tiếp): P1.8 — Hiện thực `app/schemas.py`, `app/events.py` và `tests/unit/test_events.py`
+- Bước kế tiếp (ghi rõ để người/agent khác làm tiếp): P1.9 & Gate G1 — `app/main.py` tối thiểu + `/healthz` + kiểm tra Gate G1
 
 ## 1. Môi trường
 | Thành phần | Phiên bản/Trạng thái | Phương án thay thế |
@@ -31,7 +31,8 @@
 | P1.3 | OK | 50222e7 | `pytest tests/unit/test_db.py` -> 3 passed; `ruff` clean | Idempotent v1 schema, 4 bảng, 7 index, 1 trigger |
 | P1.4 | OK | 4797d7c | `pytest tests/unit/test_errors.py` -> 37 passed; `ruff` clean | Đủ 18 mã lỗi + normalize dấu nháy cong |
 | P1.5 | OK | 6259c07 | `pytest tests/unit/test_urls.py` -> 35 passed; `ruff` clean | Đủ FR-03, NFR-15 allowlist, dedup giữ thứ tự |
-| P1.6–P1.7 | OK | pending | `pytest tests/unit/test_repo.py` -> 7 passed; `ruff` clean | Toàn bộ SQL trong `repo.py`, backoff/claim/recover đúng spec |
+| P1.6–P1.7 | OK | 9ea1483 | `pytest tests/unit/test_repo.py` -> 7 passed; `ruff` clean | Toàn bộ SQL trong `repo.py`, backoff/claim/recover đúng spec |
+| P1.8 | OK | pending | `pytest tests/unit/test_events.py` -> 4 passed; `ruff` clean | EventBus (SSE_LIMIT, drop oldest progress), ProgressReporter 5s |
 
 ## 3. Nhật ký quyết định
 | ID | Bước | Bối cảnh | Phương án | Chọn | Lý do | Tác động | Đảo ngược được |
