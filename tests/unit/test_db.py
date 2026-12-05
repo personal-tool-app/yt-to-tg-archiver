@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 from pathlib import Path
 
@@ -89,5 +90,19 @@ async def test_transaction_rollback_and_reentrant(tmp_path: Path) -> None:
         async with conn.execute("SELECT value FROM app_state WHERE key='k2'") as cur:
             row = await cur.fetchone()
             assert row is not None and row["value"] == "v2"
+
+        # Two concurrent tasks sharing one connection must serialize cleanly
+        async def write_key(idx: int) -> None:
+            async with transaction(conn):
+                await asyncio.sleep(0.01)
+                await conn.execute(
+                    "INSERT INTO app_state(key, value) VALUES (?, ?)",
+                    (f"conc_{idx}", str(idx)),
+                )
+
+        await asyncio.gather(write_key(1), write_key(2), write_key(3))
+        async with conn.execute("SELECT COUNT(*) FROM app_state WHERE key LIKE 'conc_%'") as cur:
+            cnt_row = await cur.fetchone()
+            assert cnt_row is not None and int(cnt_row[0]) == 3
     finally:
         await conn.close()

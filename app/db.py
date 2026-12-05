@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
+from weakref import WeakKeyDictionary
 
 import aiosqlite
 
@@ -136,22 +139,38 @@ async def connect(db_path: Path) -> aiosqlite.Connection:
     return conn
 
 
+_TX_LOCKS: WeakKeyDictionary[aiosqlite.Connection, asyncio.Lock] = WeakKeyDictionary()
+_ACTIVE_TX_CONNS: ContextVar[frozenset[int]] = ContextVar("_ACTIVE_TX_CONNS", default=frozenset())
+
+
 @asynccontextmanager
 async def transaction(conn: aiosqlite.Connection) -> AsyncIterator[None]:
-    """Run operations inside an explicit IMMEDIATE transaction (reentrant-safe)."""
-    if conn.in_transaction:
+    """Run operations inside an explicit IMMEDIATE transaction (reentrant and task-safe)."""
+    cid = id(conn)
+    active = _ACTIVE_TX_CONNS.get()
+    if cid in active:
         yield
         return
-    await conn.execute("BEGIN IMMEDIATE")
-    try:
-        yield
-    except BaseException:
-        if conn.in_transaction:
-            await conn.execute("ROLLBACK")
-        raise
-    else:
-        if conn.in_transaction:
-            await conn.execute("COMMIT")
+
+    lock = _TX_LOCKS.get(conn)
+    if lock is None:
+        lock = asyncio.Lock()
+        _TX_LOCKS[conn] = lock
+
+    async with lock:
+        token = _ACTIVE_TX_CONNS.set(active | {cid})
+        await conn.execute("BEGIN IMMEDIATE")
+        try:
+            yield
+        except BaseException:
+            if conn.in_transaction:
+                await asyncio.shield(conn.execute("ROLLBACK"))
+            raise
+        else:
+            if conn.in_transaction:
+                await asyncio.shield(conn.execute("COMMIT"))
+        finally:
+            _ACTIVE_TX_CONNS.reset(token)
 
 
 async def init_db(conn: aiosqlite.Connection) -> int:

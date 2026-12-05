@@ -4,10 +4,10 @@
 - Cập nhật lần cuối: 2026-12-05T14:32:00.000Z
 - Phiên số: 1
 - Chế độ: single
-- Vị trí hiện tại: Phase 2 / bước P2.8
+- Vị trí hiện tại: Phase 3 / bước P3.1
 - Trạng thái: IN_PROGRESS
-- Gate đã đạt: [G0, G1]
-- Bước kế tiếp (ghi rõ để người/agent khác làm tiếp): P2.8–P2.9 & Gate G2 — Hiện thực `app/worker/manager.py`, nối vào `app/main.py`, kiểm tra concurrency=1/breaker/pause và Gate G2
+- Gate đã đạt: [G0, G1, G2]
+- Bước kế tiếp (ghi rõ để người/agent khác làm tiếp): P3.1–P3.4 — Hiện thực `TelegramUploader` và `build_message_link` trong `app/worker/uploader.py` và `tests/unit/test_uploader.py`
 
 ## 1. Môi trường
 | Thành phần | Phiên bản/Trạng thái | Phương án thay thế |
@@ -39,11 +39,12 @@
 | P2.3 | OK | 4c82b86 | `pytest -k "downloader or format_selection"` -> 11 passed; `ruff` clean | `fetch_info`, `validate_info`, `download` + guards + cookies copy |
 | P2.4–P2.5 | OK | ea149d4 | `pytest tests/unit/test_caption.py tests/unit/test_media_parse.py tests/unit/test_dummy_uploader.py` -> 7 passed; `ruff` clean | `media.py` (`-c copy`, thumbnail, caption ≤ 1024), `Uploader` Protocol, `DummyUploader` |
 | P2.6 | OK | 864656d | `pytest tests/unit/test_extractor.py` -> 1 passed; `ruff` clean | Lô 200, bỏ tab thiếu bằng warn, `source_update` SSE |
-| P2.7 | OK | pending | `pytest tests/integration/test_worker_pipeline.py` -> 2 passed; `ruff` clean | Pipeline sequential, `finally` shield cleanup, cancel vs shutdown |
+| P2.7 | OK | b84f682 | `pytest tests/integration/test_worker_pipeline.py` -> 2 passed; `ruff` clean | Pipeline sequential, `finally` shield cleanup, cancel vs shutdown |
+| P2.8–P2.9 / G2 | OK | pending | `ruff` clean; `pytest -q` -> 128 passed; grep `libx264\|shell=True` rỗng | Gate G2 đạt; sửa `db.transaction()` khóa per-connection chống race |
 
 ## 3. Nhật ký quyết định
 | ID | Bước | Bối cảnh | Phương án | Chọn | Lý do | Tác động | Đảo ngược được |
-|----|------|----------|-----------|------|-------|----------|----------------|
+| D-001 | P2.8 | `aiosqlite.Connection` chia sẻ giữa worker/pipeline/API gây race `BEGIN IMMEDIATE` | Để caller tự lock vs lock trong `db.transaction()` | Per-connection `asyncio.Lock` + `ContextVar` trong `db.py` | Ngăn `OperationalError: cannot start a transaction within a transaction`, vẫn hỗ trợ reentrant | Toàn bộ DB | có |
 
 ## 4. Giả định (A-xxx), Rủi ro (R-xxx), Vấn đề chặn (B-xxx)
 | ID | Mô tả | Trạng thái | Hướng xử lý |
@@ -51,6 +52,11 @@
 | R-001 | Thiếu `ffmpeg`/`deno`/Docker daemon trên máy Windows dev | Đang theo dõi | Mock + fixture cho CI/test; đánh dấu `UNVERIFIED` và ghi `HUMAN_TODO.md` |
 
 ## 5. Báo cáo phase
+### Phase 2 (Gate G2)
+- File chính: `app/worker/cleanup.py`, `app/system.py`, `app/worker/downloader.py`, `app/worker/media.py`, `app/worker/uploader.py`, `app/worker/dummy_uploader.py`, `app/worker/extractor.py`, `app/worker/pipeline.py`, `app/worker/manager.py`, `app/main.py`.
+- DoD: [x] `ruff` sạch + `pytest -q` 128 passed; [x] `choose_format` đạt 6 kịch bản fixture; [x] pipeline `DummyUploader` pending→done và dọn `tmp/` kể cả lỗi/cancel; [x] backoff 60/120s, circuit breaker `YOUTUBE_BLOCKED`, `LOW_DISK` pause; [x] pause graceful + bền qua restart; [x] grep `libx264|libx265|shell=True` rỗng; [ ] mạng thật + `UPLOAD_BACKEND=dummy` (cấm mạng thật trong CI -> `UNVERIFIED` ở `HUMAN_TODO.md`).
+- Vấn đề cần người quyết: Không có.
+
 ### Phase 1 (Gate G1)
 - File chính: `app/config.py`, `app/db.py`, `app/errors.py`, `app/urls.py`, `app/repo.py`, `app/schemas.py`, `app/events.py`, `app/main.py`, `app/worker/cleanup.py`.
 - DoD: [x] `ruff` sạch + `pytest -q` 102 passed; [x] `get_settings()` với `.env.example` (`APP_ENV=test`); [x] `init_db()` 4 bảng, 7 index, 1 trigger, `user_version=1`, idempotent; [x] dedup enqueue; [x] atomic claim + backoff 60/120s; [x] `recover_jobs` không tăng attempts; [x] live `uvicorn` `/healthz` `{"status":"ok"}`; [x] không f-string SQL, SQL chỉ ở `repo.py`/`db.py`.

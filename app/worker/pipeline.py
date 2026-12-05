@@ -251,6 +251,8 @@ class Pipeline:
 
         except asyncio.CancelledError:
             local_cancel.set()
+            if pending_tasks:
+                await asyncio.shield(asyncio.gather(*pending_tasks, return_exceptions=True))
             reason = cancel_reason_getter() if cancel_reason_getter else "user"
             if reason == "shutdown":
                 await asyncio.shield(self._handle_shutdown_interrupt(job_id))

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -15,6 +16,9 @@ from app.errors import AppError, app_error_handler, validation_error_handler
 from app.events import EventBus
 from app.repo import Repo
 from app.worker.cleanup import wipe_tmp
+from app.worker.manager import WorkerManager
+from app.worker.pipeline import Pipeline
+from app.worker.uploader import get_uploader
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +61,26 @@ def create_app(
         bus = EventBus(max_clients=cfg.sse_max_clients)
         wiped = wipe_tmp(cfg.tmp_dir)
         recovered = await repo.recover_jobs()
+
+        uploader = get_uploader(cfg, repo=repo, bus=bus)
+        if start_worker or cfg.upload_backend == "dummy":
+            await uploader.connect()
+
+        pipeline = Pipeline(cfg, repo, bus, uploader)
+        manager = WorkerManager(cfg, repo, bus, pipeline)
+
+        app.state.settings = cfg
+        app.state.db = conn
+        app.state.repo = repo
+        app.state.bus = bus
+        app.state.uploader = uploader
+        app.state.pipeline = pipeline
+        app.state.manager = manager
+        app.state.started_monotonic = time.monotonic()
+
+        if start_worker:
+            await manager.start()
+
         logger.info(
             "Startup complete (wiped=%d tmp entries, recovered=%d jobs, start_worker=%s)",
             wiped,
@@ -64,15 +88,13 @@ def create_app(
             start_worker,
         )
 
-        app.state.settings = cfg
-        app.state.db = conn
-        app.state.repo = repo
-        app.state.bus = bus
-
         try:
             yield
         finally:
+            if start_worker:
+                await manager.stop()
             bus.close_all()
+            await uploader.disconnect()
             await checkpoint_wal(conn)
             await conn.close()
 
