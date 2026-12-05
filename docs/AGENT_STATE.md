@@ -1,13 +1,13 @@
 # AGENT_STATE
 
 ## 0. Tổng quan
-- Cập nhật lần cuối: 2026-12-05T14:32:00.000Z
-- Phiên số: 1
+- Cập nhật lần cuối: 2026-12-05T15:08:00.000Z
+- Phiên số: 2
 - Chế độ: single
-- Vị trí hiện tại: Phase 7 / bước P7.1
+- Vị trí hiện tại: Stage F / bước F.1
 - Trạng thái: IN_PROGRESS
-- Gate đã đạt: [G0, G1, G2, G3, G4, G5, G6]
-- Bước kế tiếp (ghi rõ để người/agent khác làm tiếp): P7.1–P7.6 — `test_e2e.py`, `test_route_auth.py`, `test_disk_limits.py`, `scripts/audit.sh`, `scripts/measure.sh`, `requirements.lock`, `docs/VERIFICATION.md` và Gate G7
+- Gate đã đạt: [G0, G1, G2, G3, G4, G5, G6, G7]
+- Bước kế tiếp (ghi rõ để người/agent khác làm tiếp): Stage F (`F.1`–`F.4`) — rà soát 8 trục `final-audit`, ghi `docs/FINAL_AUDIT.md`, khắc phục (nếu có Blocker/Major), chốt `DONE` và báo cáo bàn giao.
 
 ## 1. Môi trường
 | Thành phần | Phiên bản/Trạng thái | Phương án thay thế |
@@ -49,7 +49,8 @@
 | P5.3–P5.8 / G5 | OK | d5a9738 | `ruff` clean; `pytest -q` -> 146 passed (`test_ui_rules` 2 passed, `test_pages` 1 passed); `app.js` 279 dòng | Gate G5 đạt; P5.8 kiểm bằng mắt: chưa kiểm tra bằng mắt (`HUMAN_TODO` #6) |
 | P6.1 | OK | 8033d08 | `pytest tests/integration/test_security.py` -> 2 passed; `ruff` clean | Rate limit 429, CSRF 403, security headers, không lộ secret |
 | P6.2–P6.3 | OK | 3ea4759 | `pytest -k "recovery or lifespan or cli"` -> 8 passed; `ruff` clean | Recovery downloading/uploading, `quick_check`, `backup-db` giữ 7 bản |
-| P6.4–P6.6 / G6 | OK / UNVERIFIED (Docker runtime) | pending | `docker compose config -q` exit 0; `bash -n` 3 scripts OK; `pytest -q` -> 152 passed; `ruff` clean | Docker build/up/inspect/smoke_test ghi `UNVERIFIED` vì daemon chưa chạy (`HUMAN_TODO` #5) |
+| P6.4–P6.6 / G6 | OK / UNVERIFIED (Docker runtime) | 869a44a | `docker compose config -q` exit 0; `bash -n` 3 scripts OK; `pytest -q` -> 152 passed; `ruff` clean | Docker build/up/inspect/smoke_test ghi `UNVERIFIED` vì daemon chưa chạy (`HUMAN_TODO` #5) |
+| P7.1–P7.6 / G7 | OK / UNVERIFIED (Docker + thực tế) | pending | `ruff` clean (62 files); `pytest -q --cov=app` -> 157 passed (**88%** tổng; `urls` 98%, `errors` 95%, `repo` 96%, `downloader` 84%, `media` 88%, `auth` 95%); `audit.sh` exit 0 (`7/7` xanh) | Hoàn tất `VERIFICATION.md`, `test_e2e.py`, `test_route_auth.py`, `test_disk_limits.py`, `audit.sh`, `measure.sh`, `requirements.lock`; sửa race `_wake.clear()` ở `WorkerManager` + cleanup trước `mark_done` |
 
 ## 3. Nhật ký quyết định
 | ID | Bước | Bối cảnh | Phương án | Chọn | Lý do | Tác động | Đảo ngược được |
@@ -61,6 +62,11 @@
 | R-001 | Thiếu `ffmpeg`/`deno`/Docker daemon trên máy Windows dev | Đang theo dõi | Mock + fixture cho CI/test; đánh dấu `UNVERIFIED` và ghi `HUMAN_TODO.md` |
 
 ## 5. Báo cáo phase
+### Phase 7 (Gate G7)
+- File chính: `tests/unit/test_route_auth.py`, `tests/unit/test_media_parse.py`, `tests/integration/test_disk_limits.py`, `tests/integration/test_e2e.py`, `scripts/audit.sh`, `scripts/measure.sh`, `app/worker/manager.py`, `app/worker/pipeline.py`, `requirements.lock`, `README.md`, `docs/VERIFICATION.md`.
+- DoD: [x] `ruff check .` & `ruff format --check .` sạch; [x] `pytest -q --cov=app` -> 157 passed, **88%** tổng coverage (mọi module trọng tâm `urls` 98%, `errors` 95%, `repo` 96%, `downloader` 84%, `media` 88%, `auth` 95% đều ≥ 70%); [x] `scripts/audit.sh` exit 0 (`AUDIT PASSED.`, 7/7 bước xanh); [x] `test_e2e.py` (10 jobs ưu tiên/hủy/tạm dừng/thử lại/khởi động lại, `max_active <= 1`, `tmp/` rỗng); [x] `test_disk_limits.py` (`INSUFFICIENT_DISK` + `LOW_DISK` + `409`); [x] `test_route_auth.py` (100% route ngoài `/healthz`, `/login`, docs đều có `require_auth`); [x] `VERIFICATION.md` phủ `AC-01`..`AC-25`; [ ] `scripts/measure.sh` / Docker stats / test 1→3→20 video / duyệt UI bằng mắt (`UNVERIFIED` -> `HUMAN_TODO.md` #5, #6).
+- Vấn đề cần người quyết: Không có.
+
 ### Phase 6 (Gate G6)
 - File chính: `app/auth.py`, `app/routers/auth.py`, `app/main.py`, `app/cli.py`, `Dockerfile`, `docker-compose.yml`, `scripts/{entrypoint.sh,backup_db.sh,smoke_test.sh}`, `deploy/*.example`, `README.md`, `tests/integration/{test_security.py,test_recovery.py,test_lifespan.py}`, `tests/unit/test_cli.py`.
 - DoD: [x] `ruff` sạch + `pytest -q` 152 passed; [x] rate-limit 6 lần → 429, CSRF Origin lạ → 403, security headers + không log secret; [x] test `kill -9` recovery & `quick_check` fail log `CRITICAL`; [x] `backup-db` giữ 7 bản; [x] `docker compose config` exit 0, `bash -n scripts/*.sh` sạch; [ ] `docker compose build/up/inspect/smoke_test.sh` (`UNVERIFIED` vì Docker daemon chưa chạy trên Windows -> `HUMAN_TODO.md` #5).

@@ -237,6 +237,7 @@ class Pipeline:
             await asyncio.to_thread(
                 downloader.save_cookie_copy_back, cookie_copy, self.settings.cookies_file
             )
+            await asyncio.to_thread(cleanup.remove_job_dir, self.settings.tmp_dir, job_id)
             await self.repo.mark_done(
                 job_id,
                 upload_res.chat_id,

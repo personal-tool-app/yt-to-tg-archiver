@@ -164,7 +164,6 @@ class WorkerManager:
         return snap
 
     async def _wait_wake(self, timeout_sec: float) -> None:
-        self._wake.clear()
         with contextlib.suppress(asyncio.TimeoutError):
             await asyncio.wait_for(self._wake.wait(), timeout=timeout_sec)
 
@@ -179,11 +178,11 @@ class WorkerManager:
         await self._publish_worker()
         remaining = delay
         while remaining > 0 and not self._stop.is_set():
+            self._wake.clear()
             paused, _ = await self.repo.is_paused()
             if paused:
                 break
             step = min(1.0, remaining)
-            self._wake.clear()
             try:
                 await asyncio.wait_for(self._wake.wait(), timeout=step)
                 # Woken early; re-check pause/stop/new urgency
@@ -222,6 +221,7 @@ class WorkerManager:
 
     async def _run(self) -> None:
         while not self._stop.is_set():
+            self._wake.clear()
             paused, _ = await self.repo.is_paused()
             if paused:
                 if self.state != "paused":

@@ -42,4 +42,5 @@ make test
 - Cập nhật `yt-dlp`: `make update-ytdlp`
 - Sao lưu DB (giữ 7 bản mới nhất): `make backup` hoặc `python -m app.cli backup-db`
 - Kiểm tra cấu hình môi trường: `python -m app.cli check-env`
-- Chi tiết kiến trúc, API, giao diện và hướng dẫn triển khai nằm trong thư mục [docs/](docs/).
+- `requirements.lock` là bản snapshot `pip freeze` trên môi trường kiểm thử tham khảo (Windows Python 3.13.6); Docker production cài trực tiếp từ `requirements.txt` trên Python 3.12.
+- Chi tiết kiến trúc, API, giao diện, báo cáo kiểm chứng và audit nằm trong thư mục [docs/](docs/) (`VERIFICATION.md`, `FINAL_AUDIT.md`, `HUMAN_TODO.md`, `DECISIONS.md`, `SPEC_ISSUES.md`).
