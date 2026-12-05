@@ -4,10 +4,10 @@
 - Cập nhật lần cuối: 2026-12-05T14:32:00.000Z
 - Phiên số: 1
 - Chế độ: single
-- Vị trí hiện tại: Phase 2 / bước P2.4
+- Vị trí hiện tại: Phase 2 / bước P2.6
 - Trạng thái: IN_PROGRESS
 - Gate đã đạt: [G0, G1]
-- Bước kế tiếp (ghi rõ để người/agent khác làm tiếp): P2.4–P2.5 — Hiện thực `app/worker/media.py`, `app/worker/uploader.py` (Protocol), `app/worker/dummy_uploader.py` và unit tests
+- Bước kế tiếp (ghi rõ để người/agent khác làm tiếp): P2.6 — Hiện thực `app/worker/extractor.py` và `tests/unit/test_extractor.py`
 
 ## 1. Môi trường
 | Thành phần | Phiên bản/Trạng thái | Phương án thay thế |
@@ -36,7 +36,8 @@
 | P1.9 / G1 | OK | f500006 | `ruff` clean; `pytest -q` -> 102 passed; live `uvicorn` `/healthz` 200 OK; SQL chỉ ở `repo.py`/`db.py` | Gate G1 đạt toàn bộ DoD Phase 1 |
 | P2.1 | OK | pending | `pytest -k "cleanup or system"` -> 2 passed; `ruff` clean | `cleanup.py` và `system.py` đầy đủ |
 | P2.2 | OK | 772f301 | `pytest tests/unit/test_format_selection.py` -> 6 passed; `ruff` clean | `choose_format()` thuần với 6 kịch bản fixture |
-| P2.3 | OK | pending | `pytest -k "downloader or format_selection"` -> 11 passed; `ruff` clean | `fetch_info`, `validate_info`, `download` + guards + cookies copy |
+| P2.3 | OK | 4c82b86 | `pytest -k "downloader or format_selection"` -> 11 passed; `ruff` clean | `fetch_info`, `validate_info`, `download` + guards + cookies copy |
+| P2.4–P2.5 | OK | pending | `pytest tests/unit/test_caption.py tests/unit/test_media_parse.py tests/unit/test_dummy_uploader.py` -> 7 passed; `ruff` clean | `media.py` (`-c copy`, thumbnail, caption ≤ 1024), `Uploader` Protocol, `DummyUploader` |
 
 ## 3. Nhật ký quyết định
 | ID | Bước | Bối cảnh | Phương án | Chọn | Lý do | Tác động | Đảo ngược được |
