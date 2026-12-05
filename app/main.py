@@ -64,7 +64,17 @@ def create_app(
 
         uploader = get_uploader(cfg, repo=repo, bus=bus)
         if start_worker or cfg.upload_backend == "dummy":
-            await uploader.connect()
+            try:
+                await uploader.connect()
+            except AppError as exc:
+                if exc.code == "TELEGRAM_AUTH":
+                    logger.error(
+                        "Telegram auth failed on startup (%s); pausing worker with TELEGRAM_AUTH",
+                        exc.message,
+                    )
+                    await repo.set_paused(True, "TELEGRAM_AUTH")
+                else:
+                    raise
 
         pipeline = Pipeline(cfg, repo, bus, uploader)
         manager = WorkerManager(cfg, repo, bus, pipeline)
