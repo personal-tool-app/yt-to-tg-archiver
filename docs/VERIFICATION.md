@@ -8,7 +8,7 @@
 |----------|---------------|--------------------------|------------|
 | Lint (`ruff`) | `.venv\Scripts\ruff.exe check .` | `All checks passed!` (exit 0) | `PASS` |
 | Format (`ruff`) | `.venv\Scripts\ruff.exe format --check .` | `62 files already formatted` (exit 0) | `PASS` |
-| Test Suite + Coverage | `.venv\Scripts\pytest.exe -q --cov=app --cov-report=term-missing` | `157 passed, 1 warning in 17.04s` · Tổng `2913 Stmts`, `345 Miss`, **`88%`** coverage (`-m "not network"` mặc định trong `pyproject.toml`) | `PASS` |
+| Test Suite + Coverage | `.venv\Scripts\pytest.exe -q --cov=app --cov-report=term-missing` | `159 passed, 1 warning in 18.47s` · Tổng `2927 Stmts`, `351 Miss`, **`88%`** coverage (`-m "not network"` mặc định trong `pyproject.toml`) | `PASS` |
 | Audit Quy tắc tuyệt đối | `& "D:\Git\bin\bash.exe" scripts/audit.sh` | `AUDIT PASSED.` (exit 0, 7/7 bước xanh, 5/5 test UI/auth xanh) | `PASS` |
 | Shell syntax | `& "D:\Git\bin\bash.exe" -n scripts/*.sh` | exit 0 (`entrypoint.sh`, `backup_db.sh`, `smoke_test.sh`, `audit.sh`, `measure.sh`) | `PASS` |
 | Compose schema | `docker compose config -q` | exit 0 (kiểm tra cấu hình YAML với `.env` tạm) | `PASS` |
@@ -29,9 +29,9 @@ Mục tiêu `SRS.md` NFR-21 / Phase 7: ≥ 70% cho `urls`, `errors`, `repo`, for
 | `app/worker/media.py` | 109 | 13 | **88%** | Đạt |
 | `app/auth.py` | 91 | 5 | **95%** | Đạt |
 | `app/ui_copy.py` | 15 | 0 | **100%** | Đạt |
-| `app/db.py` | 64 | 0 | **100%** | Đạt |
+| `app/db.py` | 68 | 0 | **100%** | Đạt |
 | `app/schemas.py` | 142 | 0 | **100%** | Đạt |
-| **Toàn bộ `app/`** | **2913** | **345** | **88%** | Đạt |
+| **Toàn bộ `app/`** | **2927** | **351** | **88%** | Đạt |
 
 ## 3. Ma trận truy vết Acceptance Criteria (`AC-01` .. `AC-25`)
 
