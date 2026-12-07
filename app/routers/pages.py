@@ -82,7 +82,7 @@ async def dashboard(request: Request) -> HTMLResponse:
     exists, size_bytes, ck_parsed = await asyncio.to_thread(
         _read_cookies_file_summary, settings.cookies_file
     )
-    cookies_updated_at = await repo.get_state("cookies_updated_at") if exists else None
+    cookies_updated_at = (await repo.get_state("cookies_updated_at") or None) if exists else None
     cookies_status = {
         "exists": exists,
         "size_bytes": size_bytes,
@@ -145,7 +145,7 @@ async def ui_stats(
 @router.get("/ui/jobs", response_class=HTMLResponse)
 async def ui_jobs(
     request: Request,
-    status: Literal["pending", "downloading", "uploading", "done", "failed"] | None = None,
+    status: Literal["", "pending", "downloading", "uploading", "done", "failed"] | None = None,
     q: str | None = None,
     source_id: int | None = None,
     limit: int = Query(50, ge=1, le=200),

@@ -5,15 +5,16 @@ function archiverApp() {
   const decFmt = new Intl.NumberFormat("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   let refreshTimer = null, lastSavedY = 0, lastLiveAnnounceAt = 0;
 
+  const mkProg = (j) => ({
+    percent: j ? j.progress_percent || 0 : 0, bytes_done: 0,
+    bytes_total: j ? j.file_size_bytes || j.estimated_size_bytes || null : null,
+    speed_bps: j ? j.speed_bps : null, eta_sec: j ? j.eta_sec : null,
+  });
+
   return {
     copy, worker: init.worker, activeJob: init.active_job, nextJob: init.next_job,
     stats: init.stats, system: init.system, cookies: init.cookies,
-    minFreeBytes: init.min_free_disk_bytes || 0,
-    progress: {
-      percent: init.active_job ? init.active_job.progress_percent || 0 : 0,
-      speed_bps: init.active_job ? init.active_job.speed_bps : null,
-      eta_sec: init.active_job ? init.active_job.eta_sec : null,
-    },
+    minFreeBytes: init.min_free_disk_bytes || 0, progress: mkProg(init.active_job),
     activeThumbFailed: false, liveProgressAnnouncement: "", sseDisconnected: false, mobileMenu: false,
     enqueueInput: "", channelTabs: ["videos", "shorts", "streams"], enqueuing: false,
     sourceStatusText: "", activeSourceId: null, filterStatus: "", searchQuery: "", offset: 0,
@@ -34,24 +35,26 @@ function archiverApp() {
       const on = (evt, fn) => es.addEventListener(evt, (e) => fn(JSON.parse(e.data)));
       on("hello", (d) => {
         this.sseDisconnected = false; this.worker = d.worker; this.activeJob = d.active_job;
+        if ("next_job" in d) this.nextJob = d.next_job;
         this.stats = d.stats; this.system = d.system;
-        if (d.active_job) {
-          this.progress = { percent: d.active_job.progress_percent || 0, speed_bps: d.active_job.speed_bps, eta_sec: d.active_job.eta_sec };
-        }
+        if (d.active_job) this.progress = mkProg(d.active_job);
         this.syncFloodWait();
       });
       on("progress", (d) => {
         if (!this.activeJob || this.activeJob.id !== d.job_id) return;
-        this.progress = { percent: d.percent || 0, speed_bps: d.speed_bps, eta_sec: d.eta_sec };
+        this.progress = { percent: d.percent || 0, bytes_done: d.bytes_done || 0, bytes_total: d.bytes_total || null, speed_bps: d.speed_bps, eta_sec: d.eta_sec };
         const now = Date.now();
         if (now - lastLiveAnnounceAt >= 5000) { lastLiveAnnounceAt = now; this.liveProgressAnnouncement = Math.round(this.progress.percent) + "%"; }
       });
       on("job_update", (d) => {
         if (d.status === "downloading" || d.status === "uploading") {
-          const prevId = this.activeJob ? this.activeJob.id : null;
-          this.activeJob = Object.assign({}, this.activeJob || {}, d, { id: d.job_id });
-          if (prevId !== d.job_id) { this.activeThumbFailed = false; this.progress.percent = 0; }
-        } else if (this.activeJob && this.activeJob.id === d.job_id) this.activeJob = null;
+          const prevId = this.activeJob ? this.activeJob.id : null, prevSt = this.activeJob ? this.activeJob.status : null;
+          this.activeJob = Object.assign({}, prevId === d.job_id ? this.activeJob : {}, d, { id: d.job_id });
+          if (prevId !== d.job_id || prevSt !== d.status) {
+            if (prevId !== d.job_id) this.activeThumbFailed = false;
+            this.progress = mkProg({ file_size_bytes: d.file_size_bytes || null });
+          }
+        } else if (this.activeJob && this.activeJob.id === d.job_id) { this.activeJob = null; this.progress = mkProg(null); }
         this.syncFloodWait(); this.scheduleRefresh();
       });
       on("worker", (d) => { this.worker = d; this.syncFloodWait(); });
@@ -95,20 +98,32 @@ function archiverApp() {
       const tpl = this.copy.pause_reason_copy[kind === "LOW_DISK_WARN" ? "LOW_DISK" : kind];
       if (!tpl) return null;
       return {
-        kind, title: tpl.title,
+        kind, title: kind === "LOW_DISK_WARN" ? this.diskLabel() : tpl.title,
         body: tpl.body.replace("{free}", this.formatBytes(this.system.disk_free_bytes || 0))
           .replace("{min}", this.formatBytes(this.minFreeBytes))
           .replace("{n}", String(this.worker.consecutive_yt_blocks || 3)),
-        action: kind === "LOW_DISK_WARN" ? "Mở phiên YouTube" : tpl.action,
+        action: kind === "LOW_DISK_WARN" ? "" : tpl.action,
       };
     },
     runBannerAction(kind) {
-      if (["YOUTUBE_BLOCKED", "COOKIES_EXPIRED", "LOW_DISK_WARN"].includes(kind)) this.openDrawer();
-      else this.resumeWorker();
+      if (["YOUTUBE_BLOCKED", "COOKIES_EXPIRED"].includes(kind)) this.openDrawer();
+      else if (kind !== "LOW_DISK_WARN") this.resumeWorker();
     },
     activeSubtitle() {
       if (!this.activeJob) return "";
       return [this.activeJob.channel_title, this.activeJob.duration_sec ? "dài " + this.formatDuration(this.activeJob.duration_sec) : ""].filter(Boolean).join(", ");
+    },
+    activeStepTitle() {
+      if (!this.activeJob) return "";
+      const prefix = this.activeJob.status === "uploading" ? this.copy.strings.step_2_prefix : this.copy.strings.step_1_prefix;
+      const pd = this.activeJob.phase_detail;
+      if (pd === "flood_wait") return prefix + this.copy.phase_label.flood_wait.replace("{n}", String(this.floodWaitRemaining));
+      if (pd && this.copy.phase_label[pd]) return prefix + this.copy.phase_label[pd];
+      return prefix + (this.copy.status_label[this.activeJob.status] || "");
+    },
+    activeBytesText() {
+      if (!this.activeJob || !this.progress.bytes_total) return "";
+      return `${this.formatBytes(this.progress.bytes_done || 0)} / ${this.formatBytes(this.progress.bytes_total)}`;
     },
     activeProgressText() {
       if (!this.activeJob) return "";
@@ -249,9 +264,11 @@ function archiverApp() {
     },
     confirmDeleteCookies() {
       this.openConfirm(this.copy.strings.confirm_delete_cookies_title, this.copy.strings.confirm_delete_cookies_body, this.copy.strings.confirm_delete_cookies_btn, async () => {
-        await this.api("/api/settings/cookies", { method: "DELETE" });
-        this.cookies = { exists: false, size_bytes: 0, updated_at: null, youtube_cookie_count: 0, earliest_expiry: null, expired: false };
-        this.addToast(this.copy.toast_copy.cookies_deleted);
+        try {
+          await this.api("/api/settings/cookies", { method: "DELETE" });
+          this.cookies = { exists: false, size_bytes: 0, updated_at: null, youtube_cookie_count: 0, earliest_expiry: null, expired: false };
+          this.addToast(this.copy.toast_copy.cookies_deleted);
+        } catch { this.addToast(this.copy.toast_copy.action_err, true); }
       });
     },
     formatBytes(bytes) { return bytes >= 1073741824 ? decFmt.format(bytes / 1073741824) + " GB" : numFmt.format(Math.round(bytes / 1048576)) + " MB"; },

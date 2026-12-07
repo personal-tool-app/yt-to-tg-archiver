@@ -53,6 +53,7 @@ async def sse_events(request: Request) -> StreamingResponse:
         hello_payload: dict[str, Any] = {
             "worker": await manager.snapshot(),
             "active_job": await repo.get_active_job(),
+            "next_job": await repo.get_next_pending_preview(),
             "stats": await repo.get_stats(),
             "system": await asyncio.to_thread(get_sse_system_payload, settings),
         }

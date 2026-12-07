@@ -267,3 +267,7 @@ async def test_worker_system_and_cookies_settings(tmp_path: Path) -> None:
 
         assert (await client.delete("/api/settings/cookies")).status_code == 204
         assert (await client.get("/api/settings/cookies")).json()["exists"] is False
+
+        # Empty status query param from HTMX #jobs-query-state ("Tất cả") must return 200
+        ui_all = await client.get("/ui/jobs?status=&offset=0&q=")
+        assert ui_all.status_code == 200

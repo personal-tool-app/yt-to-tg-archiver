@@ -7,6 +7,7 @@ import contextlib
 import logging
 import random
 import threading
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -176,8 +177,11 @@ class WorkerManager:
         self._next_job_at = _iso_after(delay)
         self.state = "cooldown"
         await self._publish_worker()
-        remaining = delay
-        while remaining > 0 and not self._stop.is_set():
+        deadline = time.monotonic() + delay
+        while not self._stop.is_set():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
             self._wake.clear()
             paused, _ = await self.repo.is_paused()
             if paused:
@@ -185,13 +189,12 @@ class WorkerManager:
             step = min(1.0, remaining)
             try:
                 await asyncio.wait_for(self._wake.wait(), timeout=step)
-                # Woken early; re-check pause/stop/new urgency
+                # Woken early; re-check pause/stop
                 paused_now, _ = await self.repo.is_paused()
                 if paused_now or self._stop.is_set():
                     break
             except TimeoutError:
                 pass
-            remaining -= step
         self._next_job_at = None
 
     async def _after_job(self, outcome: JobOutcome) -> None:
@@ -261,10 +264,21 @@ class WorkerManager:
                     cancel_reason_getter=lambda: self._cancel_reason,
                 )
             )
+            job_id = self._current_job_id
             outcome = JobOutcome(status="failed", error_code="UNKNOWN")
             try:
                 outcome = await self._job_task
             except asyncio.CancelledError:
+                current = await self.repo.get_job(job_id)
+                if current is not None and current["status"] in ("downloading", "uploading"):
+                    if self._stop.is_set() or self._cancel_reason == "shutdown":
+                        await self.repo.requeue_active_after_interrupt(job_id)
+                        outcome = JobOutcome(status="requeued")
+                    else:
+                        err = AppError.from_catalog("CANCELLED", "Đã dừng theo yêu cầu.")
+                        await self.repo.mark_failed(job_id, err)
+                        outcome = JobOutcome(status="cancelled", error_code="CANCELLED")
+                    self.bus.publish("stats", await self.repo.get_stats())
                 if self._stop.is_set():
                     break
             finally:

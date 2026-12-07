@@ -111,6 +111,7 @@ async def enqueue_jobs(request: Request) -> EnqueueResponse:
                 settings,
                 repo,
                 bus,
+                priority=payload.priority,
                 wake_fn=manager.wake,
             )
         )
@@ -192,10 +193,13 @@ async def retry_job(request: Request, job_id: int) -> RetryJobOut:
         "job_update",
         {
             "job_id": job["id"],
+            "youtube_video_id": job["youtube_video_id"],
             "status": job["status"],
             "phase_detail": job["phase_detail"],
             "wait_until": job["wait_until"],
             "title": job["title"],
+            "channel_title": job["channel_title"],
+            "duration_sec": job["duration_sec"],
             "error_code": job["error_code"],
             "error_message": job["error_message"],
             "telegram_link": job["telegram_link"],

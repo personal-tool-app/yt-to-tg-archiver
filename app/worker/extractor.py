@@ -5,14 +5,17 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import shutil
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Any
 
 from app.config import Settings
 from app.db import utcnow_iso
 from app.events import EventBus
 from app.repo import Repo
+from app.worker.downloader import prepare_cookie_copy
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +30,11 @@ def _default_ydl_factory(opts: dict[str, Any]) -> Any:
     return yt_dlp.YoutubeDL(opts)
 
 
-def build_extract_opts(settings: Settings) -> dict[str, Any]:
+def build_extract_opts(
+    settings: Settings,
+    *,
+    cookie_copy: Path | None = None,
+) -> dict[str, Any]:
     """Build yt-dlp flat extraction options per TECH_STACK.md §4.4."""
     cfg = {"path": settings.js_runtime_path} if settings.js_runtime_path else {}
     opts: dict[str, Any] = {
@@ -40,7 +47,9 @@ def build_extract_opts(settings: Settings) -> dict[str, Any]:
         "socket_timeout": settings.ytdlp_socket_timeout_sec,
         "js_runtimes": {settings.js_runtime: cfg},
     }
-    if settings.cookies_file.is_file():
+    if cookie_copy is not None and cookie_copy.is_file():
+        opts["cookiefile"] = str(cookie_copy)
+    elif cookie_copy is None and settings.cookies_file.is_file():
         opts["cookiefile"] = str(settings.cookies_file)
     return opts
 
@@ -86,13 +95,16 @@ async def resolve_source(
     repo: Repo,
     bus: EventBus,
     *,
+    priority: int = 0,
     wake_fn: Callable[[], None] | None = None,
     ydl_factory: Callable[[dict[str, Any]], Any] | None = None,
 ) -> None:
     """Resolve channel/playlist URL in background and enqueue batches of 200 videos."""
     loop = asyncio.get_running_loop()
     factory = ydl_factory or _default_ydl_factory
-    opts = await asyncio.to_thread(build_extract_opts, settings)
+    work_dir = settings.tmp_dir / f"source_{source_id}"
+    cookie_copy = await asyncio.to_thread(prepare_cookie_copy, settings.cookies_file, work_dir)
+    opts = await asyncio.to_thread(build_extract_opts, settings, cookie_copy=cookie_copy)
 
     target_urls = [f"{url.rstrip('/')}/{tab}" for tab in tabs] if kind == "channel" else [url]
 
@@ -131,7 +143,9 @@ async def resolve_source(
 
             for idx in range(0, len(entries), _BATCH_SIZE):
                 batch = entries[idx : idx + _BATCH_SIZE]
-                added, dups, _ = await repo.enqueue_videos(batch, source_id=source_id)
+                added, dups, _ = await repo.enqueue_videos(
+                    batch, source_id=source_id, priority=priority
+                )
                 total_added += added
                 total_dups += dups
                 await repo.update_source(
@@ -201,6 +215,14 @@ async def resolve_source(
             )
     except asyncio.CancelledError:
         logger.info("Source extraction %d cancelled", source_id)
+        await asyncio.shield(
+            repo.update_source(
+                source_id,
+                status="failed",
+                error_message="Đã hủy khi hệ thống khởi động lại.",
+                finished_at=utcnow_iso(),
+            )
+        )
         raise
     except Exception as exc:
         logger.exception("Unexpected error resolving source %d", source_id)
@@ -222,3 +244,5 @@ async def resolve_source(
                 "error_message": err_msg,
             },
         )
+    finally:
+        await asyncio.shield(asyncio.to_thread(lambda: shutil.rmtree(work_dir, ignore_errors=True)))

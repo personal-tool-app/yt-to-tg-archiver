@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import time
 from collections import deque
@@ -99,7 +100,8 @@ class EventBus:
     def _drain_and_close(q: asyncio.Queue[SSEEvent | None]) -> None:
         backing: deque[SSEEvent | None] = q._queue  # type: ignore[attr-defined]
         backing.clear()
-        backing.append(None)
+        with contextlib.suppress(asyncio.QueueFull):
+            q.put_nowait(None)
 
 
 class ProgressReporter:

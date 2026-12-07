@@ -222,3 +222,58 @@ def test_find_downloaded_file_mkv_fallback(tmp_path: Path) -> None:
     (tmp_path / "abc12345678.mkv").write_bytes(b"12345")
     found = find_downloaded_file(tmp_path, "abc12345678")
     assert found.name == "abc12345678.mkv"
+
+
+def test_build_download_opts_mkv_omits_movflags(tmp_path: Path) -> None:
+    from app.worker.downloader import build_download_opts
+
+    cfg = _test_settings(tmp_path)
+    mp4_opts = build_download_opts(
+        tmp_path,
+        FormatPlan("136+140", 720, 1000, "mp4", True),
+        cfg,
+        None,
+        progress_hooks=[],
+        postprocessor_hooks=[],
+    )
+    mkv_opts = build_download_opts(
+        tmp_path,
+        FormatPlan("244+251", 480, 1000, "mkv", False),
+        cfg,
+        None,
+        progress_hooks=[],
+        postprocessor_hooks=[],
+    )
+    assert "-movflags" in mp4_opts["postprocessor_args"]["merger+ffmpeg_o"]
+    assert "-movflags" not in mkv_opts["postprocessor_args"]["merger+ffmpeg_o"]
+    assert mkv_opts["postprocessor_args"]["merger+ffmpeg_o"] == ["-c", "copy"]
+
+
+def test_save_cookie_copy_back_respects_concurrent_update_and_delete(tmp_path: Path) -> None:
+    import os
+
+    from app.worker.downloader import prepare_cookie_copy, save_cookie_copy_back
+
+    master = tmp_path / "data" / "cookies.txt"
+    master.parent.mkdir(parents=True, exist_ok=True)
+    old_cookie = (
+        "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t2147483647\tSID\told_val\n"
+    )
+    new_cookie = (
+        "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t2147483647\tSID\tnew_user_val\n"
+    )
+    master.write_text(old_cookie, encoding="utf-8")
+    orig_mtime_ns = master.stat().st_mtime_ns
+    copy_path = prepare_cookie_copy(master, tmp_path / "work")
+    assert copy_path is not None
+
+    # Simulate user uploading fresh cookies while job is running
+    master.write_text(new_cookie, encoding="utf-8")
+    os.utime(master, ns=(orig_mtime_ns + 1_000_000, orig_mtime_ns + 1_000_000))
+    save_cookie_copy_back(copy_path, master, expected_mtime_ns=orig_mtime_ns)
+    assert "new_user_val" in master.read_text(encoding="utf-8")
+
+    # Simulate user deleting cookies while job is running
+    master.unlink()
+    save_cookie_copy_back(copy_path, master, expected_mtime_ns=orig_mtime_ns)
+    assert not master.exists()

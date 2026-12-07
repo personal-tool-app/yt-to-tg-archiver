@@ -90,3 +90,19 @@ def test_progress_reporter_throttling_and_speed() -> None:
     assert events[-1].data["percent"] == 90.0
     assert events[-1].data["speed_bps"] is not None
     assert events[-1].data["eta_sec"] is not None
+
+
+async def test_event_bus_close_all_wakes_awaiting_consumer() -> None:
+    import asyncio
+
+    bus = EventBus(max_clients=2, queue_size=5)
+    q = bus.subscribe()
+
+    async def _consumer() -> object:
+        return await q.get()
+
+    task = asyncio.create_task(_consumer())
+    await asyncio.sleep(0)  # ensure consumer is awaiting q.get()
+    bus.close_all()
+    result = await asyncio.wait_for(task, timeout=1.0)
+    assert result is None

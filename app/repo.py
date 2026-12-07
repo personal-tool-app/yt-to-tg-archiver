@@ -768,6 +768,12 @@ class Repo:
             job = await self.get_job(job_id)
             if job is None:
                 raise AppError("NOT_FOUND", "Không tìm thấy video.", http_status=404)
+            if job["status"] != "failed":
+                raise AppError(
+                    "INVALID_TRANSITION",
+                    f"Chỉ có thể thử lại video ở trạng thái lỗi (hiện tại: '{job['status']}').",
+                    http_status=409,
+                )
             _assert_transition(job["status"], "pending")
             await self.conn.execute(
                 """

@@ -300,3 +300,15 @@ async def test_retry_requeue_and_no_compatible_format_cap(repo: Repo) -> None:
     assert count == 2
     stats = await repo.get_stats()
     assert stats["pending"] == 2 and stats["failed"] == 0
+
+
+async def test_retry_job_rejects_active_job(repo: Repo) -> None:
+    await repo.enqueue_videos(
+        [{"youtube_video_id": "aaaaaaaaaaa", "url": "https://www.youtube.com/watch?v=aaaaaaaaaaa"}]
+    )
+    claimed = await repo.claim_next_job()
+    assert claimed is not None and claimed["status"] == "downloading"
+    with pytest.raises(AppError) as exc_info:
+        await repo.retry_job(claimed["id"])
+    assert exc_info.value.code == "INVALID_TRANSITION"
+    assert exc_info.value.http_status == 409

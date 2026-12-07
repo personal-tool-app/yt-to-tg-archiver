@@ -135,6 +135,8 @@ from app.urls import classify_line, parse_input
         ("javascript:alert(1)", "invalid", None, None),
         ("https://user:pass@www.youtube.com/watch?v=dQw4w9WgXcQ", "invalid", None, None),
         ("https://www.youtube.com:8443/watch?v=dQw4w9WgXcQ", "invalid", None, None),
+        ("https://www.youtube.com:abc/watch?v=dQw4w9WgXcQ", "invalid", None, None),
+        ("https://www.youtube.com:99999/watch?v=dQw4w9WgXcQ", "invalid", None, None),
         ("https://www.youtube.com/watch?v=bad", "invalid", None, None),
         ("https://youtu.be/@mychannel", "invalid", None, None),
         ("https://www.youtube.com/playlist?list=short", "invalid", None, None),

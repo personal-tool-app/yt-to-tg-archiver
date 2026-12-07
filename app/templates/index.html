@@ -89,7 +89,7 @@
             <p class="text-sm text-attention-ink" x-text="activeBanner().body"></p>
           </div>
         </div>
-        <button type="button" @click="runBannerAction(activeBanner().kind)" class="{{ btn_classes('secondary') }} shrink-0">
+        <button type="button" x-show="activeBanner().action" @click="runBannerAction(activeBanner().kind)" class="{{ btn_classes('secondary') }} shrink-0">
           <span x-text="activeBanner().action"></span>
         </button>
       </section>
@@ -115,30 +115,36 @@
                 <p class="mt-1 text-sm text-muted" x-text="activeSubtitle()"></p>
               </div>
 
-              <div class="flex flex-wrap items-center gap-4 text-sm">
-                <span class="inline-flex items-center gap-1.5"
-                      :class="activeJob.status === 'uploading' ? 'text-brand-dark font-medium' : 'text-ink font-semibold'">
+              <div class="flex flex-wrap items-center gap-2 text-sm">
+                <span class="inline-flex items-center gap-1.5 rounded-full px-3 py-1"
+                      :class="activeJob.status === 'uploading' ? 'bg-status-done-bg text-status-done-ink font-medium' : 'bg-status-downloading-bg text-status-downloading-ink font-semibold'">
                   <template x-if="activeJob.status === 'uploading'">{{ icon("check", "w-4 h-4") }}</template>
                   <template x-if="activeJob.status !== 'uploading'">{{ icon("arrow-down", "w-4 h-4") }}</template>
-                  <span x-text="copy.strings.step_download"></span>
+                  <span x-text="activeJob.status === 'uploading' ? copy.strings.step_download_done : copy.strings.step_download"></span>
                 </span>
-                <span class="inline-flex items-center gap-1.5"
-                      :class="activeJob.status === 'uploading' ? 'text-ink font-semibold' : 'text-muted'">
+                <span class="inline-flex items-center gap-1.5 rounded-full px-3 py-1"
+                      :class="activeJob.status === 'uploading' ? 'bg-status-uploading-bg text-status-uploading-ink font-semibold' : 'bg-surface text-muted border border-line'">
                   {{ icon("send", "w-4 h-4") }}
                   <span x-text="copy.strings.step_upload"></span>
                 </span>
               </div>
 
-              <div class="flex items-center gap-4">
-                <div class="flex-1 h-2.5 rounded-full bg-line overflow-hidden"
-                     role="progressbar"
-                     aria-valuemin="0"
-                     aria-valuemax="100"
-                     :aria-valuenow="Math.round(progress.percent)"
-                     aria-label="Tiến độ video đang xử lý">
-                  <div class="h-full bg-brand rounded-full progress-fill" :style="'width:' + progress.percent + '%'"></div>
+              <div class="space-y-1.5">
+                <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <span class="font-medium text-ink" x-text="activeStepTitle()"></span>
+                  <span class="text-muted" x-show="activeBytesText()" x-text="activeBytesText()"></span>
                 </div>
-                <span class="text-[28px] leading-8 font-bold text-ink shrink-0" x-text="Math.round(progress.percent) + '%'"></span>
+                <div class="flex items-center gap-4">
+                  <div class="flex-1 h-2.5 rounded-full bg-line overflow-hidden"
+                       role="progressbar"
+                       aria-valuemin="0"
+                       aria-valuemax="100"
+                       :aria-valuenow="Math.round(progress.percent)"
+                       aria-label="Tiến độ video đang xử lý">
+                    <div class="h-full bg-brand rounded-full progress-fill" :style="'width:' + progress.percent + '%'"></div>
+                  </div>
+                  <span class="text-[28px] leading-8 font-bold text-ink shrink-0" x-text="Math.round(progress.percent) + '%'"></span>
+                </div>
               </div>
 
               <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -215,7 +221,6 @@
           <input
             id="search-input"
             type="search"
-            name="q"
             x-model="searchQuery"
             @input="offset = 0"
             placeholder="Tìm theo tiêu đề hoặc mã video"
@@ -236,7 +241,7 @@
 
       <div id="stats"
            hx-get="/ui/stats"
-           hx-trigger="refresh from:body"
+           hx-trigger="refresh"
            hx-include="#jobs-query-state"
            @htmx:after-swap="formatTimes()">
         {% include "partials/stats.html" %}
@@ -244,7 +249,7 @@
 
       <div id="jobs-table"
            hx-get="/ui/jobs"
-           hx-trigger="refresh from:body"
+           hx-trigger="refresh"
            hx-include="#jobs-query-state"
            @htmx:after-swap="formatTimes(); restoreScroll()">
         {% include "partials/jobs_table.html" %}

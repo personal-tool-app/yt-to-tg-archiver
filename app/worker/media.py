@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import re
@@ -62,8 +63,18 @@ def parse_ffprobe_json(raw: bytes | str, fallback_size: int = 0) -> MediaMeta:
     )
 
 
+async def _terminate_proc(proc: asyncio.subprocess.Process | None) -> None:
+    if proc is None or proc.returncode is not None:
+        return
+    with contextlib.suppress(ProcessLookupError):
+        proc.kill()
+    with contextlib.suppress(Exception):
+        await asyncio.shield(proc.wait())
+
+
 async def probe(path: Path, timeout_sec: float = 60.0) -> MediaMeta:
     """Run ffprobe asynchronously with stdin=DEVNULL and parse stream metadata."""
+    proc: asyncio.subprocess.Process | None = None
     try:
         proc = await asyncio.create_subprocess_exec(
             "ffprobe",
@@ -81,7 +92,11 @@ async def probe(path: Path, timeout_sec: float = 60.0) -> MediaMeta:
             stderr=asyncio.subprocess.PIPE,
         )
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout_sec)
+    except asyncio.CancelledError:
+        await _terminate_proc(proc)
+        raise
     except TimeoutError as exc:
+        await _terminate_proc(proc)
         raise AppError.from_catalog("PROBE_FAILED", "ffprobe timed out") from exc
     except OSError as exc:
         raise AppError.from_catalog("PROBE_FAILED", f"ffprobe failed to start: {exc}") from exc
@@ -113,6 +128,7 @@ async def make_thumbnail(
     scale_filter = "scale='if(gt(iw,ih),min(320,iw),-2)':'if(gt(iw,ih),-2,min(320,ih))'"
 
     for q in (5, 6, 8):
+        proc: asyncio.subprocess.Process | None = None
         try:
             proc = await asyncio.create_subprocess_exec(
                 "ffmpeg",
@@ -136,7 +152,14 @@ async def make_thumbnail(
                 stderr=asyncio.subprocess.PIPE,
             )
             _, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout_sec)
-        except (TimeoutError, OSError) as exc:
+        except asyncio.CancelledError:
+            await _terminate_proc(proc)
+            raise
+        except TimeoutError as exc:
+            await _terminate_proc(proc)
+            logger.warning("ffmpeg thumbnail failed: %s", exc)
+            return None
+        except OSError as exc:
             logger.warning("ffmpeg thumbnail failed: %s", exc)
             return None
 
@@ -151,8 +174,8 @@ async def make_thumbnail(
         if size > 0 and size <= MAX_THUMB_BYTES:
             return thumb_path
 
-    exists = await asyncio.to_thread(thumb_path.exists)
-    return thumb_path if exists else None
+    await asyncio.to_thread(lambda: thumb_path.unlink(missing_ok=True))
+    return None
 
 
 def normalize_upload_date(raw: str | None) -> str | None:

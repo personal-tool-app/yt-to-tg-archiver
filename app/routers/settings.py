@@ -124,7 +124,7 @@ async def get_cookies_status(request: Request) -> CookiesStatusOut:
     exists, size_bytes, parsed = await asyncio.to_thread(
         _read_cookies_file_summary, settings.cookies_file
     )
-    updated_at = await repo.get_state("cookies_updated_at") if exists else None
+    updated_at = (await repo.get_state("cookies_updated_at") or None) if exists else None
     return CookiesStatusOut(
         exists=exists,
         size_bytes=size_bytes,

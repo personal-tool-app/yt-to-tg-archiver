@@ -322,16 +322,33 @@ def _has_valid_youtube_cookie(raw_bytes: bytes) -> bool:
     return False
 
 
-def save_cookie_copy_back(cookie_copy: Path | None, cookies_dst: Path) -> None:
-    """Atomically write back updated job cookies if still valid Netscape YouTube cookies."""
+def save_cookie_copy_back(
+    cookie_copy: Path | None,
+    cookies_dst: Path,
+    *,
+    expected_mtime_ns: int | None = None,
+) -> None:
+    """Atomically write back updated job cookies if master was not replaced/deleted concurrently."""
     if cookie_copy is None or not cookie_copy.is_file():
         return
+    if expected_mtime_ns is not None:
+        if not cookies_dst.is_file():
+            return
+        try:
+            if cookies_dst.stat().st_mtime_ns != expected_mtime_ns:
+                return
+        except OSError:
+            return
     try:
         data = cookie_copy.read_bytes()
     except OSError:
         return
     if not _has_valid_youtube_cookie(data):
         return
+    if cookies_dst.is_file():
+        with contextlib.suppress(OSError):
+            if cookies_dst.read_bytes() == data:
+                return
     cookies_dst.parent.mkdir(parents=True, exist_ok=True)
     tmp_file = cookies_dst.parent / f".cookies.tmp.{os.getpid()}"
     tmp_file.write_bytes(data)
@@ -451,7 +468,13 @@ def build_download_opts(
         "overwrites": True,
         "continuedl": False,
         "geo_bypass": False,
-        "postprocessor_args": {"merger+ffmpeg_o": ["-c", "copy", "-movflags", "+faststart"]},
+        "postprocessor_args": {
+            "merger+ffmpeg_o": (
+                ["-c", "copy", "-movflags", "+faststart"]
+                if plan.merge_ext == "mp4"
+                else ["-c", "copy"]
+            )
+        },
         "js_runtimes": _js_runtimes_opt(settings),
     }
     ff_loc = _ffmpeg_location()

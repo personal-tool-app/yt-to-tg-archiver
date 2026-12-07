@@ -95,3 +95,56 @@ async def test_resolve_channel_tabs_batches_200_and_skips_missing_tab(tmp_path: 
         assert events[-1]["added"] == 251
     finally:
         await conn.close()
+
+
+async def test_resolve_source_propagates_priority(tmp_path: Path) -> None:
+    cfg = Settings(
+        app_env="test",
+        upload_backend="dummy",
+        data_dir=tmp_path / "data",
+        tmp_dir=tmp_path / "tmp",
+        _env_file=None,
+    )
+    conn = await connect(cfg.db_file)
+    await init_db(conn)
+    repo = Repo(conn)
+    bus = EventBus()
+
+    class SingleYdl:
+        def __init__(self, opts: dict[str, Any]) -> None:
+            self.opts = opts
+
+        def __enter__(self) -> SingleYdl:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+        def extract_info(self, url: str, download: bool = False) -> dict[str, Any]:
+            return {
+                "title": "Priority List",
+                "entries": [{"id": "dQw4w9WgXcQ", "title": "V1", "ie_key": "Youtube"}],
+            }
+
+    try:
+        src = await repo.create_source(
+            kind="playlist",
+            input_url="https://www.youtube.com/playlist?list=PL1234567890",
+            status="resolving",
+        )
+        await resolve_source(
+            src["id"],
+            "https://www.youtube.com/playlist?list=PL1234567890",
+            "playlist",
+            ["videos"],
+            cfg,
+            repo,
+            bus,
+            priority=7,
+            ydl_factory=SingleYdl,
+        )
+        items, total = await repo.list_jobs()
+        assert total == 1
+        assert items[0]["priority"] == 7
+    finally:
+        await conn.close()

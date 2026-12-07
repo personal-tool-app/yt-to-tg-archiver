@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import ctypes
 import os
 import re
@@ -99,6 +100,7 @@ async def check_js_runtime(name: str, custom_path: str = "") -> dict[str, Any]:
     exe = custom_path.strip() or shutil.which(name) or ""
     if not exe:
         return {"name": name, "available": False, "version": None}
+    proc: asyncio.subprocess.Process | None = None
     try:
         proc = await asyncio.create_subprocess_exec(
             exe,
@@ -107,13 +109,27 @@ async def check_js_runtime(name: str, custom_path: str = "") -> dict[str, Any]:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=5.0)
+        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=5.0)
         if proc.returncode != 0:
             return {"name": name, "available": False, "version": None}
-        first_line = stdout.decode("utf-8", errors="ignore").strip().splitlines()[0]
+        raw_out = (
+            stdout.decode("utf-8", errors="ignore").strip()
+            or stderr.decode("utf-8", errors="ignore").strip()
+        )
+        lines = raw_out.splitlines()
+        if not lines:
+            return {"name": name, "available": True, "version": None}
+        first_line = lines[0]
         m = re.search(r"(\d+\.\d+(?:\.\d+)?)", first_line)
         version = m.group(1) if m else first_line[:32]
         return {"name": name, "available": True, "version": version}
+    except TimeoutError:
+        if proc is not None and proc.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                proc.kill()
+            with contextlib.suppress(Exception):
+                await proc.wait()
+        return {"name": name, "available": False, "version": None}
     except Exception:
         return {"name": name, "available": False, "version": None}
 

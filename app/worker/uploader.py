@@ -239,10 +239,13 @@ class TelegramUploader:
                         "job_update",
                         {
                             "job_id": job["id"],
+                            "youtube_video_id": job["youtube_video_id"],
                             "status": job["status"],
                             "phase_detail": job["phase_detail"],
                             "wait_until": job["wait_until"],
                             "title": job["title"],
+                            "channel_title": job["channel_title"],
+                            "duration_sec": job["duration_sec"],
                             "error_code": job["error_code"],
                             "error_message": job["error_message"],
                             "telegram_link": job["telegram_link"],
@@ -288,7 +291,7 @@ class TelegramUploader:
                     duration=int(meta.duration),
                     w=meta.width,
                     h=meta.height,
-                    supports_streaming=True,
+                    supports_streaming=is_streamable,
                 )
             ]
             if is_streamable
@@ -311,7 +314,7 @@ class TelegramUploader:
                     file=str(video_path),
                     caption=caption,
                     thumb=str(thumb_path) if thumb_path is not None else None,
-                    supports_streaming=True,
+                    supports_streaming=is_streamable,
                     force_document=not is_streamable,
                     part_size_kb=512,
                     attributes=attributes,

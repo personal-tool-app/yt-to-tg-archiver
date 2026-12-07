@@ -75,7 +75,11 @@ def classify_line(line: str) -> ParsedLine:
     parsed = urlparse(candidate)
     if parsed.scheme.lower() not in ("http", "https"):
         return _invalid(raw)
-    if parsed.username or parsed.password or parsed.port is not None:
+    try:
+        port = parsed.port
+    except ValueError:
+        return _invalid(raw)
+    if parsed.username or parsed.password or port is not None:
         return _invalid(raw)
 
     host = (parsed.hostname or "").lower()

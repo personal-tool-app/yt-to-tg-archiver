@@ -52,10 +52,14 @@ class Pipeline:
             "job_update",
             {
                 "job_id": job["id"],
+                "youtube_video_id": job["youtube_video_id"],
                 "status": job["status"],
                 "phase_detail": job["phase_detail"],
                 "wait_until": job["wait_until"],
                 "title": job["title"],
+                "channel_title": job["channel_title"],
+                "duration_sec": job["duration_sec"],
+                "file_size_bytes": job["file_size_bytes"],
                 "error_code": job["error_code"],
                 "error_message": job["error_message"],
                 "telegram_link": job["telegram_link"],
@@ -135,6 +139,13 @@ class Pipeline:
             await self._publish_job_update(job_id)
             self.bus.publish("stats", await self.repo.get_stats())
 
+            orig_cookie_mtime_ns = await asyncio.to_thread(
+                lambda: (
+                    self.settings.cookies_file.stat().st_mtime_ns
+                    if self.settings.cookies_file.is_file()
+                    else None
+                )
+            )
             cookie_copy = await asyncio.to_thread(
                 downloader.prepare_cookie_copy, self.settings.cookies_file, work_dir
             )
@@ -235,7 +246,10 @@ class Pipeline:
             )
 
             await asyncio.to_thread(
-                downloader.save_cookie_copy_back, cookie_copy, self.settings.cookies_file
+                downloader.save_cookie_copy_back,
+                cookie_copy,
+                self.settings.cookies_file,
+                expected_mtime_ns=orig_cookie_mtime_ns,
             )
             await asyncio.to_thread(cleanup.remove_job_dir, self.settings.tmp_dir, job_id)
             await self.repo.mark_done(
