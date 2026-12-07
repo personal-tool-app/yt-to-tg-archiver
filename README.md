@@ -23,7 +23,7 @@ make hash-password
 make verify-telegram
 
 docker compose up -d
-curl -s http://127.0.0.1:8080/healthz
+curl -s http://127.0.0.1:8092/healthz
 ```
 
 ## Chạy dev & kiểm thử (không cần Telegram thật)

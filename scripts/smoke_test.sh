@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-BASE_URL="${BASE_URL:-http://127.0.0.1:8080}"
+BASE_URL="${BASE_URL:-http://127.0.0.1:8092}"
 USERNAME="${ADMIN_USERNAME:-admin}"
 PASSWORD="${ADMIN_PASSWORD:?Set ADMIN_PASSWORD before running smoke_test.sh}"
 

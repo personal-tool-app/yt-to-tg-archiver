@@ -1,7 +1,7 @@
 .PHONY: dev test lint fmt build pull deploy up down restart logs ps update-ytdlp hash-password verify-telegram backup
 
 dev:
-	uvicorn app.main:app --host 127.0.0.1 --port 8080 --workers 1
+	uvicorn app.main:app --host 127.0.0.1 --port 8092 --workers 1
 
 test:
 	pytest -q

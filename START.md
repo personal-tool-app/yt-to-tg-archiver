@@ -64,7 +64,7 @@ Nhập mật khẩu bạn muốn (ví dụ `admin123`), sau đó mở `.env` và
 APP_ENV=test
 UPLOAD_BACKEND=dummy
 
-# Bắt buộc đặt false khi chạy http://127.0.0.1:8080 (không có HTTPS)
+# Bắt buộc đặt false khi chạy http://127.0.0.1:8092 (không có HTTPS)
 COOKIE_SECURE=false
 
 # Tài khoản đăng nhập web
@@ -100,31 +100,31 @@ Kết quả mong đợi: thoát mã `0`, in ra `APP_ENV=test`, `UPLOAD_BACKEND=d
 
 ### Windows (PowerShell)
 ```powershell
-.\.venv\Scripts\uvicorn.exe app.main:app --host 127.0.0.1 --port 8080 --workers 1
+.\.venv\Scripts\uvicorn.exe app.main:app --host 127.0.0.1 --port 8092 --workers 1
 ```
 
 ### Linux / macOS
 ```bash
 make dev
-# (tương đương: uvicorn app.main:app --host 127.0.0.1 --port 8080 --workers 1)
+# (tương đương: uvicorn app.main:app --host 127.0.0.1 --port 8092 --workers 1)
 ```
 
 Sau khi server lên, mở trình duyệt:
-- **Giao diện chính:** `http://127.0.0.1:8080` (tự chuyển sang `/login`)
-- **Kiểm tra sức khỏe (không cần đăng nhập):** `http://127.0.0.1:8080/healthz` → trả `{"status":"ok"}`
-- **Tài liệu Swagger API (chỉ bật khi `APP_ENV=test`):** `http://127.0.0.1:8080/docs`
+- **Giao diện chính:** `http://127.0.0.1:8092` (tự chuyển sang `/login`)
+- **Kiểm tra sức khỏe (không cần đăng nhập):** `http://127.0.0.1:8092/healthz` → trả `{"status":"ok"}`
+- **Tài liệu Swagger API (chỉ bật khi `APP_ENV=test`):** `http://127.0.0.1:8092/docs`
 
 ---
 
 ## 4. Test thủ công trên trình duyệt
 
-1. **Đăng nhập:** Vào `http://127.0.0.1:8080/login`, đăng nhập với `ADMIN_USERNAME` và mật khẩu đã tạo ở Bước 2.
+1. **Đăng nhập:** Vào `http://127.0.0.1:8092/login`, đăng nhập với `ADMIN_USERNAME` và mật khẩu đã tạo ở Bước 2.
 2. **Kiểm tra SSE & bảng điều khiển:** Mở DevTools → tab **Network**, xác nhận chỉ có **1** kết nối `EventSource` tới `/api/events`, và tab **Console** không có lỗi JS.
 3. **Thêm video / playlist:** Dán 1–5 URL YouTube (hoặc trộn thêm 1 dòng không hợp lệ để xem thông báo lỗi nhập liệu) → bấm **Thêm vào danh sách**.
    - Nếu máy đã cài `ffmpeg` + `deno` (hoặc `JS_RUNTIME=node`) và có mạng: worker sẽ tự tải qua `yt-dlp` và giả lập gửi lên Telegram bằng `DummyUploader`, sau đó xóa `tmp/job_<id>` và chuyển sang **Đã lưu**.
    - Nếu máy chưa cài `ffmpeg`/`deno`: bạn vẫn test được toàn bộ luồng UI (thêm link, lọc trạng thái, tìm kiếm, bấm xem chi tiết lỗi tiếng Việt + mục gấp "Thông tin kỹ thuật", Thử lại, Xóa khỏi danh sách, Tạm dừng / Tiếp tục).
 4. **Test bảo mật nhanh:**
-   - Mở cửa sổ ẩn danh → gọi `http://127.0.0.1:8080/api/stats` → trả `401`.
+   - Mở cửa sổ ẩn danh → gọi `http://127.0.0.1:8092/api/stats` → trả `401`.
    - Nhập sai mật khẩu 5 lần liên tiếp → lần thứ 6 bị chặn `429` kèm thông báo chờ.
 5. **Test cài đặt Cookies:** Bấm nút mở phần **Phiên đăng nhập YouTube** → thử tải lên một file `.txt` bất kỳ → thấy báo lỗi định dạng Netscape (`422`).
 6. **Kiểm tra responsive & bàn phím:** Thu nhỏ trình duyệt xuống `390px` (không cuộn ngang); thử điều hướng bằng `Tab` / `Enter` / `Esc`.
@@ -274,9 +274,9 @@ Kỳ vọng: in tên bot (`Bot: @...`), tên channel, `post messages = OK`, và 
 
 1. Khởi động server:
    ```powershell
-   .\.venv\Scripts\uvicorn.exe app.main:app --host 127.0.0.1 --port 8080 --workers 1
+   .\.venv\Scripts\uvicorn.exe app.main:app --host 127.0.0.1 --port 8092 --workers 1
    ```
-2. Mở `http://127.0.0.1:8080`, đăng nhập, dán **1 link video YouTube ngắn (< 3 phút)** → bấm **Thêm vào danh sách**.
+2. Mở `http://127.0.0.1:8092`, đăng nhập, dán **1 link video YouTube ngắn (< 3 phút)** → bấm **Thêm vào danh sách**.
 3. Quan sát trực tiếp trên giao diện (không cần F5):
    - Thẻ **Đang xử lý** tách rõ 2 bước: **`1. Tải về`** (`Bước 1/2: Đang tải về`, kèm dung lượng `MB / MB`, tốc độ `MB/s`) → sau khi tải xong chuyển thành **`1. Tải về (đã xong)`** và **`2. Gửi lên Telegram`** (`Bước 2/2: Đang gửi lên Telegram`, progress chạy `0% → 100%` riêng cho pha upload).
    - Khi xong: video chuyển sang **Đã lưu**, có nút **Mở trên Telegram**.
@@ -348,10 +348,10 @@ docker compose up -d --no-build
 
 # 5. Kiểm tra hoạt động
 docker compose ps
-curl -fsS http://127.0.0.1:8080/healthz
+curl -fsS http://127.0.0.1:8092/healthz
 ```
 
-> Sau khi container lên ở `127.0.0.1:8080`, cấu hình reverse proxy HTTPS bằng mẫu sẵn trong `deploy/nginx.conf.example` hoặc `deploy/Caddyfile.example` (nhớ giữ cấu hình tắt buffering cho `/api/events` SSE).
+> Sau khi container lên ở `127.0.0.1:8092`, cấu hình reverse proxy HTTPS bằng mẫu sẵn trong `deploy/nginx.conf.example` hoặc `deploy/Caddyfile.example` (nhớ giữ cấu hình tắt buffering cho `/api/events` SSE).
 
 ### Bước 7.3 — Cập nhật bản mới trên VPS
 
@@ -398,7 +398,7 @@ make logs
 
 | Triệu chứng | Nguyên nhân | Cách xử lý |
 |-------------|-------------|------------|
-| Đăng nhập xong nhưng bị đá về `/login` liên tục | `COOKIE_SECURE=true` trong `.env` khi đang truy cập `http://127.0.0.1:8080` (không có HTTPS) | Đổi `COOKIE_SECURE=false` trong `.env` và khởi động lại server |
+| Đăng nhập xong nhưng bị đá về `/login` liên tục | `COOKIE_SECURE=true` trong `.env` khi đang truy cập `http://127.0.0.1:8092` (không có HTTPS) | Đổi `COOKIE_SECURE=false` trong `.env` và khởi động lại server |
 | Khởi động báo lỗi thiếu `TG_API_ID` / `SESSION_SECRET` | `APP_ENV=production` và `UPLOAD_BACKEND=telegram` trong `.env` | Với dev cục bộ, đặt `APP_ENV=test` và `UPLOAD_BACKEND=dummy` |
 | Log hiện cảnh báo `ffmpeg/ffprobe not found` hoặc `deno is not available` | Máy dev chưa cài `ffmpeg`/`deno` vào `PATH` | Không ảnh hưởng chạy `pytest` hay duyệt UI; cài `ffmpeg` + `deno` nếu muốn tải video YouTube thật |
 | Chạy `bash scripts/audit.sh` trên Windows báo lỗi WSL | Lệnh `bash` mặc định trỏ vào WSL chưa cài distro | Gọi trực tiếp Git Bash: `& "D:\Git\bin\bash.exe" scripts/audit.sh` |

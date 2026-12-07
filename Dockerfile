@@ -18,5 +18,5 @@ COPY --chown=app:app app ./app
 COPY --chown=app:app scripts ./scripts
 RUN chmod +x scripts/entrypoint.sh scripts/backup_db.sh
 USER app
-EXPOSE 8080
+EXPOSE 8092
 ENTRYPOINT ["/app/scripts/entrypoint.sh"]

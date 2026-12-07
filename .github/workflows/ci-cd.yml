@@ -130,14 +130,14 @@ jobs:
             -e UPLOAD_BACKEND=dummy \
             -e COOKIE_SECURE=false \
             -e APP_HOST=0.0.0.0 \
-            -e APP_PORT=8080 \
+            -e APP_PORT=8092 \
             "$IMAGE")"
           trap 'docker stop "$CID" >/dev/null 2>&1 || true' EXIT
 
           ok=0
           for _ in $(seq 1 30); do
             if docker exec "$CID" python -c \
-              "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2).status == 200 else 1)" \
+              "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8092/healthz', timeout=2).status == 200 else 1)" \
               2>/dev/null; then
               ok=1
               break
@@ -231,7 +231,7 @@ jobs:
 
           ok=0
           for _ in $(seq 1 45); do
-            if curl -fsS http://127.0.0.1:8080/healthz | grep -q '"ok"'; then
+            if curl -fsS http://127.0.0.1:8092/healthz | grep -q '"ok"'; then
               ok=1
               break
             fi

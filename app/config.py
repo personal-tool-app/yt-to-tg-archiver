@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     # Server
     app_env: Literal["production", "test"] = "production"
     app_host: str = "127.0.0.1"
-    app_port: int = Field(default=8080, ge=1, le=65535)
+    app_port: int = Field(default=8092, ge=1, le=65535)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     sse_max_clients: int = Field(default=5, ge=1)
     sse_progress_interval_sec: float = Field(default=1.0, gt=0)
