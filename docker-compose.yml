@@ -1,7 +1,9 @@
 services:
   archiver:
-    build: .
-    image: yt-to-tg-archiver:latest
+    image: ${APP_IMAGE:-ghcr.io/personal-tool-app/yt-to-tg-archiver:latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
     container_name: yt-tg-archiver
     restart: unless-stopped
     init: true
